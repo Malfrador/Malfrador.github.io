@@ -136,10 +136,11 @@
       <div class="muted">Free key at omdbapi.com/apikey.aspx. Stored only in this browser.</div>
     </details>
 
+    <div class="row"><label for="pastWeeks">Suggest films released up to … weeks ago</label><input type="number" id="pastWeeks" min="0" max="52"></div>
     <details id="relBox">
       <summary>Releases by start date</summary>
       <div class="row"><select id="relDate" style="flex:1"></select></div>
-      <div class="row"><select id="relCat" style="flex:1"><option value="">all categories</option><option>Mainstream</option><option>Family</option><option>Arthouse</option><option>Indies</option><option>Fremdsprache</option><option>Doku</option><option>Event</option></select></div>
+      <div class="row"><select id="relCat" style="flex:1"><option value="">all categories</option><option>Mainstream</option><option>Family</option><option>Arthouse</option><option>Indies</option><option>Fremdsprache</option><option>Doku</option><option>Event</option><option value="Läuft">already running</option></select></div>
       <div id="relList"></div>
       <div class="muted" id="relSrc"></div>
     </details>
@@ -511,7 +512,7 @@
   let releases = [];
   const today = new Date().toISOString().slice(0, 10);
   const dmy = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + (d.slice(0, 4) === today.slice(0, 4) ? '' : d.slice(2, 4));
-  const relLabel = f => `${dmy(f.date)} · ${f.dist}${f.country ? ' · ' + f.country : ''} · ${f.cat}${f.note ? ' · ' + f.note : ''}`;
+  const relLabel = f => `${dmy(f.date)}${f.dist ? ' · ' + f.dist : ''}${f.country ? ' · ' + f.country : ''} · ${f.cat}${f.note ? ' · ' + f.note : ''}`;
   const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const have = t => state.movies.some(m => norm(m.title) === norm(t));
 
@@ -570,13 +571,27 @@
   $('relCat').addEventListener('change', renderRelList);
   $('relBox').addEventListener('toggle', renderRelList);
 
+  // films released before today are only offered if they started within the last N weeks
+  let allReleases = [];
+  if (state.pastWeeks == null) state.pastWeeks = 8;
+  $('pastWeeks').value = state.pastWeeks;
+  function applyPastWeeks() {
+    const from = new Date(Date.now() - state.pastWeeks * 7 * 864e5).toISOString().slice(0, 10);
+    releases = allReleases.filter(f => f.date >= from);
+    const dates = [...new Set(releases.map(f => f.date))], keep = $('relDate').value;
+    $('relDate').innerHTML = '';
+    dates.forEach(d => $('relDate').add(new Option(`${d < today ? 'running · ' : ''}${dmy(d)} (${releases.filter(f => f.date === d).length})`, d)));
+    $('relDate').value = dates.includes(keep) ? keep : (dates.find(d => d >= today) || dates[0] || '');
+    renderRelList(); if (document.activeElement === $('newTitle')) renderSugg();
+  }
+  $('pastWeeks').addEventListener('change', e => {
+    const v = Math.round(+e.target.value);
+    if (v >= 0 && v <= 52) { state.pastWeeks = v; save(); applyPastWeeks(); } else e.target.value = state.pastWeeks;
+  });
   fetch('releases.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
-    const from = new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10);
-    releases = (j.films || []).filter(f => f.date >= from);
-    const dates = [...new Set(releases.map(f => f.date))];
-    dates.forEach(d => $('relDate').add(new Option(`${d < today ? 'running · ' : ''}Do ${dmy(d)} (${releases.filter(f => f.date === d).length})`, d)));
-    $('relDate').value = dates.find(d => d >= today) || dates[0] || '';
-    $('relSrc').textContent = `Source: insidekino.de, updated ${(j.fetched || '').slice(0, 10)}`;
+    allReleases = j.films || [];
+    applyPastWeeks();
+    $('relSrc').textContent = `Source: insidekino.de + filmstarts.de, updated ${(j.fetched || '').slice(0, 10)}`;
   }).catch(() => { $('relSrc').textContent = 'Release list unavailable.'; });
 
   placeDetail();

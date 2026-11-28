@@ -1,4 +1,5 @@
-// Scrapes the German release plan from insidekino.de into public/xinedome/releases.json.
+// Scrapes German cinema starts into public/xinedome/releases.json: upcoming starts from
+// insidekino.de, starts earlier this year (films still running) from filmstarts.de.
 // Runs in the deploy workflow before the build. On any failure it leaves the existing
 // (committed) file untouched and exits 0, so a broken scrape never blocks a deploy.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -47,14 +48,39 @@ export function parse(html) {
   return films;
 }
 
-// insidekino only lists future starts. Films already in cinemas are carried over from the
-// previously deployed file so they stay searchable for KEEP_DAYS after release.
-const PREV = 'https://schuemann.dev/xinedome/releases.json';
-const KEEP_DAYS = 70;
-async function previous() {
-  try { const r = await fetch(PREV); if (r.ok) return (await r.json()).films || []; } catch {}
-  try { return JSON.parse(await readFile(OUT, 'utf8')).films || []; } catch { return []; }
+// insidekino only lists future starts. Films already released this year come from
+// filmstarts.de's monthly start lists ("Kino-Neustarts der Woche vom 5. März 2026").
+const FS = 'https://www.filmstarts.de/filme-vorschau/de/monat/monat-';
+
+export function parseFilmstartsMonth(html) {
+  const films = [];
+  for (const block of html.split('<h2 class="title-inter">').slice(1)) {
+    const h = /Woche vom\s+(\d{1,2})\.\s*([A-Za-zä]+)\s+(\d{4})/.exec(text(block.slice(0, block.indexOf('</h2>'))));
+    const mi = h ? MONTHS.indexOf(h[2].toLowerCase()) : -1;
+    if (mi < 0) continue;
+    const date = `${h[3]}-${String(mi + 1).padStart(2, '0')}-${h[1].padStart(2, '0')}`;
+    for (const m of block.matchAll(/class="month-movies-link"[^>]*>([\s\S]*?)<\/a>/g)) {
+      const title = text(m[1]);
+      if (title.length >= 2) films.push({ date, title, dist: '', cat: 'Läuft' });
+    }
+  }
+  return films;
 }
+
+async function pastStarts(before) {
+  const now = new Date(), y = now.getFullYear(), films = [];
+  for (let mo = 1; mo <= now.getMonth() + 1; mo++) {
+    const url = `${FS}${y}-${String(mo).padStart(2, '0')}/`;
+    try {
+      const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (release-plan-scraper)' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      films.push(...parseFilmstartsMonth(await r.text()));
+    } catch (e) { console.warn(`filmstarts ${url}: ${e.message}`); }
+  }
+  return films.filter(f => f.date < before);
+}
+
+const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 async function main() {
   const res = await fetch(URL_, { headers: { 'user-agent': 'release-plan-scraper' } });
@@ -63,12 +89,14 @@ async function main() {
   const fresh = parse(html);
   if (fresh.length < 50) throw new Error(`only ${fresh.length} films parsed, page layout probably changed`);
   const firstFresh = fresh.reduce((a, f) => f.date < a ? f.date : a, '9999');
-  const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
-  const titles = new Set(fresh.map(f => f.title.toLowerCase()));
-  const kept = (await previous()).filter(f => f.date >= cutoff && f.date < firstFresh && !titles.has(f.title.toLowerCase()));
-  const films = [...kept, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
-  await writeFile(OUT, JSON.stringify({ source: URL_, fetched: new Date().toISOString(), films }) + '\n');
-  console.log(`releases.json: ${films.length} films (${kept.length} carried over), ${films[0].date} .. ${films.at(-1).date}`);
+  const titles = new Set(fresh.map(f => norm(f.title)));
+  const seen = new Set();
+  const past = (await pastStarts(firstFresh)).filter(f => {
+    const k = norm(f.title); if (titles.has(k) || seen.has(k)) return false; seen.add(k); return true;
+  });
+  const films = [...past, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
+  await writeFile(OUT, JSON.stringify({ source: URL_ + ' + filmstarts.de', fetched: new Date().toISOString(), films }) + '\n');
+  console.log(`releases.json: ${films.length} films (${past.length} already released this year), ${films[0].date} .. ${films.at(-1).date}`);
 }
 
 if (process.argv[2]) {
