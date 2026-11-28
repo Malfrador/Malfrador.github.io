@@ -136,6 +136,7 @@
       <div class="muted">Free key at omdbapi.com/apikey.aspx. Stored only in this browser.</div>
     </details>
 
+    <div class="row"><label for="pastWeeks">Title suggestions: include films released up to … weeks ago</label><input type="number" id="pastWeeks" min="0" max="52"></div>
     <details id="relBox">
       <summary>Releases by start date</summary>
       <div class="row"><select id="relDate" style="flex:1"></select></div>
@@ -426,21 +427,47 @@
   $('btnAdd').addEventListener('click', addMovie);
   ['newTitle', 'newRuntime'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') addMovie(); }));
 
-  $('btnLookup').addEventListener('click', async () => {
+  // OMDb only knows original/English titles. If the title came from a suggestion we know the
+  // original title and release year (scraped from filmstarts), so try that first. Fallbacks:
+  // exact title match without year, then OMDb's fuzzy search. Max ~5 requests per click.
+  let picked = null;   // release entry chosen from the suggestions
+  async function omdb(params) {
+    const r = await fetch(`https://www.omdbapi.com/?type=movie&apikey=${encodeURIComponent(state.omdb)}&${new URLSearchParams(params)}`);
+    return r.json();
+  }
+  async function lookupRuntime() {
     const title = $('newTitle').value.trim(), msg = $('lookupMsg');
     if (!title) return $('newTitle').focus();
     if (!state.omdb) { msg.textContent = 'Set an OMDb API key below first, or type the runtime.'; return; }
-    msg.textContent = 'Looking up…';
+    const rel = picked && picked.title === title ? picked : allReleases.find(f => norm(f.title) === norm(title));
+    const year = rel ? +rel.date.slice(0, 4) : null;
+    const names = [...new Set([rel?.orig, title].filter(Boolean))];
+    msg.textContent = 'Looking up' + (rel?.orig ? ` "${rel.orig}"` : '') + '…';
     try {
-      const r = await fetch(`https://www.omdbapi.com/?type=movie&t=${encodeURIComponent(title)}&apikey=${encodeURIComponent(state.omdb)}`);
-      const j = await r.json();
-      if (j.Response === 'False') { msg.textContent = 'OMDb: ' + j.Error; return; }
-      const rt = parseInt(j.Runtime, 10);
-      if (!rt) { msg.textContent = `Found "${j.Title}" (${j.Year}) but no runtime. Enter manually.`; return; }
-      $('newTitle').value = j.Title; $('newRuntime').value = rt;
-      msg.textContent = `Found "${j.Title}" (${j.Year}), ${rt} min. Press Add.`;
+      let hit = null, noRuntime = null;
+      const consider = j => {
+        if (!j || j.Response === 'False') return false;
+        if (parseInt(j.Runtime, 10) > 0) { hit = j; return true; }
+        noRuntime = noRuntime || j; return false;
+      };
+      for (const t of names) {
+        if (year && consider(await omdb({ t, y: year }))) break;
+        if (consider(await omdb({ t }))) break;
+      }
+      if (!hit) {
+        const sr = await omdb({ s: names[0], ...(year && { y: year }) });
+        const first = sr.Search && sr.Search[0];
+        if (first) consider(await omdb({ i: first.imdbID }));
+      }
+      if (hit) {
+        const rt = parseInt(hit.Runtime, 10);
+        $('newRuntime').value = rt;
+        msg.textContent = `OMDb: "${hit.Title}" (${hit.Year}), ${rt} min. Check it, then press Add.`;
+      } else if (noRuntime) msg.textContent = `Found "${noRuntime.Title}" (${noRuntime.Year}) but OMDb has no runtime yet. Enter manually.`;
+      else msg.textContent = `Not found on OMDb${rel?.orig ? ` (also tried "${rel.orig}")` : ''}. Enter runtime manually.`;
     } catch (err) { msg.textContent = 'Lookup failed: ' + err.message; }
-  });
+  }
+  $('btnLookup').addEventListener('click', lookupRuntime);
 
   for (let i = 1; i <= SCREENS; i++) $('dScreen').add(new Option('Screen ' + i, i));
   const sel = () => state.shows.find(x => x.id === selected);
@@ -511,13 +538,14 @@
   let releases = [];
   const today = new Date().toISOString().slice(0, 10);
   const dmy = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + (d.slice(0, 4) === today.slice(0, 4) ? '' : d.slice(2, 4));
-  const relLabel = f => `${dmy(f.date)} · ${f.dist}${f.country ? ' · ' + f.country : ''} · ${f.cat}${f.note ? ' · ' + f.note : ''}`;
+  const relLabel = f => `${dmy(f.date)}${f.dist ? ' · ' + f.dist : ''}${f.country ? ' · ' + f.country : ''} · ${f.cat}${f.note ? ' · ' + f.note : ''}`;
   const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const have = t => state.movies.some(m => norm(m.title) === norm(t));
 
   function pickRelease(f) {
+    picked = f;
     $('newTitle').value = f.title; $('sugg').hidden = true;
-    $('lookupMsg').textContent = `Starts ${dmy(f.date)} (${f.dist}). Enter runtime` + (state.omdb ? ' or press Lookup.' : '.');
+    $('lookupMsg').textContent = `Starts ${dmy(f.date)}${f.dist ? ' (' + f.dist + ')' : ''}${f.orig ? ', original title "' + f.orig + '"' : ''}. Enter runtime` + (state.omdb ? ' or press Lookup.' : '.');
     $('newRuntime').focus();
   }
 
@@ -557,7 +585,7 @@
   function renderRelList() {
     const d = $('relDate').value, cat = $('relCat').value, box = $('relList');
     box.innerHTML = '';
-    releases.filter(f => f.date === d && (!cat || f.cat === cat)).forEach(f => {
+    allReleases.filter(f => f.date === d && (!cat || f.cat === cat)).forEach(f => {
       const r = document.createElement('div'); r.className = 'rel' + (have(f.title) ? ' have' : '');
       r.innerHTML = '<span></span><small></small>';
       r.firstChild.textContent = f.title; r.lastChild.textContent = f.dist;
@@ -570,13 +598,26 @@
   $('relCat').addEventListener('change', renderRelList);
   $('relBox').addEventListener('toggle', renderRelList);
 
+  // typing suggestions include films released within the last N weeks;
+  // the "by start date" list only shows upcoming starts
+  let allReleases = [];
+  if (state.pastWeeks == null) state.pastWeeks = 8;
+  $('pastWeeks').value = state.pastWeeks;
+  function applyPastWeeks() {
+    const from = new Date(Date.now() - state.pastWeeks * 7 * 864e5).toISOString().slice(0, 10);
+    releases = allReleases.filter(f => f.date >= from);
+    if (document.activeElement === $('newTitle')) renderSugg();
+  }
+  $('pastWeeks').addEventListener('change', e => {
+    const v = Math.round(+e.target.value);
+    if (v >= 0 && v <= 52) { state.pastWeeks = v; save(); applyPastWeeks(); } else e.target.value = state.pastWeeks;
+  });
   fetch('releases.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
-    const from = new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10);
-    releases = (j.films || []).filter(f => f.date >= from);
-    const dates = [...new Set(releases.map(f => f.date))];
-    dates.forEach(d => $('relDate').add(new Option(`${d < today ? 'running · ' : ''}Do ${dmy(d)} (${releases.filter(f => f.date === d).length})`, d)));
-    $('relDate').value = dates.find(d => d >= today) || dates[0] || '';
-    $('relSrc').textContent = `Source: insidekino.de, updated ${(j.fetched || '').slice(0, 10)}`;
+    allReleases = j.films || [];
+    const dates = [...new Set(allReleases.map(f => f.date))].filter(d => d >= today);
+    dates.forEach(d => $('relDate').add(new Option(`${dmy(d)} (${allReleases.filter(f => f.date === d).length})`, d)));
+    applyPastWeeks(); renderRelList();
+    $('relSrc').textContent = `Source: insidekino.de + filmstarts.de, updated ${(j.fetched || '').slice(0, 10)}`;
   }).catch(() => { $('relSrc').textContent = 'Release list unavailable.'; });
 
   placeDetail();
