@@ -70,22 +70,51 @@
   .rel:hover { background: #dde8ff; }
   .rel span:first-child { flex: 1; }
   .rel.have { color: #888; text-decoration: line-through; }
+  .movie.armed { outline: 2px solid #06c; background: #dde8ff; }
+  #armMsg { background: #dde8ff; border: 1px solid #06c; padding: 1px 6px; }
+  #armMsg:empty { display: none; }
+  .armed-mode .lane .track { cursor: crosshair; }
+  #btnPanel, #btnPanelClose, #backdrop, #mobileBar { display: none; }
+  @media (max-width: 800px) {
+    input, select, button { font-size: 16px; }
+    header { padding: 4px 6px; gap: 6px; }
+    header button { font-size: 12px; padding: 2px 5px; }
+    header .muted, header label, header b { display: none; }
+    #armMsg { position: fixed; top: 6px; left: 6px; right: 6px; z-index: 45; padding: 6px; font-size: 14px; }
+    .axis .lab { font-size: 0; }
+    #btnPanel, #btnPanelClose { display: inline-block; }
+    aside { display: none; position: fixed; top: 0; left: 0; bottom: 0; width: min(360px, 90vw); min-height: 0; z-index: 60; background: #fff; overflow-y: auto; padding-bottom: 40px; }
+    body.panel aside { display: block; }
+    body.panel #backdrop { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 55; }
+    .movie { touch-action: pan-y; padding: 6px 4px; }
+    .lab { width: 34px; padding: 0 3px; }
+    main { padding-bottom: 220px; }
+    #summary { margin-left: 4px; }
+    #mobileBar:not([hidden]) { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: #f4f4f4; border-top: 1px solid #555; padding: 6px 8px; }
+    #mobileBar #detail { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+    #mobileBar #detail .row { margin: 0; }
+    #mobileBar #detail .row:first-child { width: 100%; }
+  }
   @media print { aside, header button, header label, header input { display: none; } main { overflow: visible; } }
 </style>
 </head>
 <body>
 <header>
+  <button id="btnPanel">☰ Movies</button>
   <b>XINEDOME // scheduler</b>
+  <span id="armMsg"></span>
   <label>Plan: <input id="planName" placeholder="e.g. Fr 04.12." size="14"></label>
   <button id="btnExport">Export JSON</button>
   <button id="btnImport">Import JSON</button>
   <input type="file" id="fileImport" accept="application/json" hidden>
   <button id="btnClearShows">Clear grid</button>
   <button onclick="window.print()">Print</button>
-  <span class="muted">Drag movies onto a screen. Snap 5 min. Click a screening to edit. Del = remove.</span>
+  <span class="muted">Drag a movie onto a screen (or click movie, then screen). Click a screening to edit, Del removes.</span>
 </header>
 <div class="wrap">
+  <div id="backdrop"></div>
   <aside>
+    <div class="row"><button id="btnPanelClose" style="margin-left:auto">✕ Close</button></div>
     <h3>Settings (all movies)</h3>
     <div class="row"><label for="adsMin">Ads/trailers before film (min)</label><input type="number" id="adsMin" min="0" step="5"></div>
     <div class="row"><label for="cleanMin">Cleaning after film (min)</label><input type="number" id="cleanMin" min="0" step="5"></div>
@@ -114,6 +143,7 @@
     <div class="muted" id="noMovies">No movies yet.</div>
 
     <h3>Selected screening</h3>
+    <div id="detailSlot"></div>
     <div id="detail" hidden>
       <div class="row"><b id="dTitle" style="flex:1"></b></div>
       <div class="row"><label>Screen</label><select id="dScreen"></select></div>
@@ -124,6 +154,7 @@
     </div>
     <div class="muted" id="noSel">Nothing selected.</div>
   </aside>
+  <div id="mobileBar" hidden></div>
   <main>
     <div class="grid" id="grid"></div>
     <table id="summary"></table>
@@ -142,7 +173,8 @@
   const uid = () => Math.random().toString(36).slice(2, 9);
 
   let state = load() || { plan: '', ads: 20, clean: 15, px: 2, omdb: '', movies: [], shows: [] };
-  let selected = null;
+  let selected = null, armed = null, armedAt = 0;
+  const mq = matchMedia('(max-width: 800px)');
 
   function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
@@ -235,7 +267,7 @@
     const box = $('movies'); box.innerHTML = '';
     $('noMovies').hidden = state.movies.length > 0;
     state.movies.forEach(mv => {
-      const d = document.createElement('div'); d.className = 'movie';
+      const d = document.createElement('div'); d.className = 'movie' + (armed === mv.id ? ' armed' : '');
       const n = state.shows.filter(s => s.movie === mv.id).length;
       d.innerHTML = `<span class="sw" style="background:${mv.color}"></span><span class="t"></span><span class="muted">×${n}</span><input type="number" min="1" title="Runtime (min)"><button title="Remove movie and its screenings">×</button>`;
       d.querySelector('.t').textContent = mv.title; d.querySelector('.t').title = mv.title;
@@ -258,6 +290,10 @@
   function renderDetail() {
     const s = state.shows.find(x => x.id === selected);
     $('detail').hidden = !s; $('noSel').hidden = !!s;
+    $('mobileBar').hidden = !s || !mq.matches;
+    const am = state.movies.find(m => m.id === armed);
+    $('armMsg').textContent = am ? `Placing "${am.title}": click a screen/time (Esc cancels)` : '';
+    document.body.classList.toggle('armed-mode', !!am);
     if (!s) return;
     const mv = movieOf(s);
     $('dTitle').textContent = mv.title;
@@ -285,7 +321,8 @@
   let drag = null;
   function startDrag(e, info) {
     if (e.button !== 0) return;
-    e.preventDefault();
+    if (!(info.type === 'new' && e.pointerType === 'touch')) e.preventDefault();
+    if (info.type === 'show') armed = null;
     const mv = info.type === 'new' ? info.movie : movieOf(info.show);
     let grabOffsetMin = 0;
     if (info.type === 'show') {
@@ -312,7 +349,7 @@
   }
   function move(e) {
     if (!drag) return;
-    if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > 3) drag.moved = true;
+    if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > (e.pointerType === 'touch' ? 10 : 3)) drag.moved = true;
     document.querySelectorAll('.track.over').forEach(t => t.classList.remove('over'));
     const t = targetAt(e.clientX, e.clientY); drag.target = t;
     drag.ghost.style.left = e.clientX + 12 + 'px'; drag.ghost.style.top = e.clientY + 12 + 'px';
@@ -323,11 +360,18 @@
       if (drag.type === 'show' && drag.moved) { drag.el.style.left = t.start * state.px + 'px'; drag.el.style.opacity = .6; }
     } else drag.ghost.textContent = drag.type === 'show' ? `${drag.mv.title} (drop outside = keep)` : drag.mv.title;
   }
-  function end() {
+  function end(e) {
     window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
     const d = drag; drag = null; if (!d) return;
     d.ghost.remove();
-    if (d.type === 'new' && d.target && d.moved) {
+    document.querySelectorAll('.track.over').forEach(t => t.classList.remove('over'));
+    if (e && e.type === 'pointercancel') { commit(); return; }   // e.g. finger started scrolling the list
+    if (d.type === 'new' && !d.moved) {
+      // tap/click on a movie: arm it for tap-to-place on the grid
+      armed = armed === d.mv.id ? null : d.mv.id; armedAt = Date.now();
+      if (armed && mq.matches) document.body.classList.remove('panel');
+    } else if (d.type === 'new' && d.target && d.moved) {
       const s = { id: uid(), movie: d.mv.id, screen: d.target.screen, start: d.target.start, lang: 'DE' };
       state.shows.push(s); selected = s.id;
     } else if (d.type === 'show' && d.target && d.moved) {
@@ -386,6 +430,7 @@
   });
   function delSel() { state.shows = state.shows.filter(x => x.id !== selected); selected = null; commit(); }
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && armed) { armed = null; commit(); return; }
     if (!selected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     const s = sel(); if (!s) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSel(); }
@@ -393,7 +438,7 @@
     else if (e.key === 'ArrowRight') { e.preventDefault(); s.start = clampStart(s.start + SNAP); commit(); }
     else if (e.key === 'ArrowUp' && s.screen > 1) { e.preventDefault(); s.screen--; commit(); }
     else if (e.key === 'ArrowDown' && s.screen < SCREENS) { e.preventDefault(); s.screen++; commit(); }
-    else if (e.key === 'Escape') { selected = null; commit(); }
+    else if (e.key === 'Escape') { selected = null; armed = null; commit(); }
   });
 
   $('btnClearShows').addEventListener('click', () => { if (confirm('Remove all screenings from the grid? (Movies stay.)')) { state.shows = []; selected = null; commit(); } });
@@ -418,7 +463,24 @@
     e.target.value = '';
   });
   // click empty grid area deselects
-  $('grid').addEventListener('pointerdown', e => { if (!e.target.closest('.show') && selected) { selected = null; commit(); } });
+  $('grid').addEventListener('pointerdown', e => { if (!armed && !e.target.closest('.show') && selected) { selected = null; commit(); } });
+  // tap-to-place: click on empty grid space while a movie is armed
+  $('grid').addEventListener('click', e => {
+    const tr = e.target.closest('.lane .track');
+    if (!armed || !tr || e.target.closest('.show') || Date.now() - armedAt < 500) return;  // ignore the click from the arming tap itself
+    const start = clampStart(snap((e.clientX - tr.getBoundingClientRect().left) / state.px));
+    const s = { id: uid(), movie: armed, screen: +tr.dataset.screen, start, lang: 'DE' };
+    state.shows.push(s); selected = s.id; armed = null; commit();
+  });
+  $('armMsg').addEventListener('click', () => { armed = null; commit(); });
+
+  // ---------- mobile: drawer + bottom bar for the selected screening ----------
+  const togglePanel = on => document.body.classList.toggle('panel', on);
+  $('btnPanel').addEventListener('click', () => togglePanel(true));
+  $('btnPanelClose').addEventListener('click', () => togglePanel(false));
+  $('backdrop').addEventListener('click', () => togglePanel(false));
+  function placeDetail() { (mq.matches ? $('mobileBar') : $('detailSlot')).appendChild($('detail')); renderDetail(); }
+  mq.addEventListener('change', placeDetail);
 
   // ---------- release suggestions (insidekino.de, scraped daily in CI) ----------
   let releases = [];
@@ -492,6 +554,7 @@
     $('relSrc').textContent = `Source: insidekino.de, updated ${(j.fetched || '').slice(0, 10)}`;
   }).catch(() => { $('relSrc').textContent = 'Release list unavailable.'; });
 
+  placeDetail();
   commit();
 })();
 </script>
