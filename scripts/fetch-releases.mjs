@@ -80,6 +80,35 @@ async function pastStarts(before) {
   return films.filter(f => f.date < before);
 }
 
+// filmstarts' weekly pages give the original title (when it differs), which OMDb needs:
+// it doesn't know German titles. Fetched for WEEKS_BACK..WEEKS_AHEAD around today.
+const FS_WEEK = 'https://www.filmstarts.de/filme-vorschau/de/week-';
+const WEEKS_BACK = 16, WEEKS_AHEAD = 16;
+
+export function parseFilmstartsWeek(html) {
+  const out = [];
+  for (const card of html.split('class="card entity-card').slice(1)) {
+    const t = /class="meta-title-link"[^>]*>([\s\S]*?)<\/a>/.exec(card);
+    const o = /Originaltitel:\s*<\/span>\s*<span[^>]*>([\s\S]*?)<\/span>/.exec(card);
+    if (t && o) out.push({ title: text(t[1]), orig: text(o[1]) });
+  }
+  return out;
+}
+
+async function originalTitles() {
+  const map = new Map();
+  const d = new Date(); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 3) % 7));   // this week's Thursday
+  for (let w = -WEEKS_BACK; w <= WEEKS_AHEAD; w++) {
+    const day = new Date(d.getTime() + w * 7 * 864e5).toISOString().slice(0, 10);
+    try {
+      const r = await fetch(FS_WEEK + day + '/', { headers: { 'user-agent': 'Mozilla/5.0 (release-plan-scraper)' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      for (const f of parseFilmstartsWeek(await r.text())) map.set(norm(f.title), f.orig);
+    } catch (e) { console.warn(`filmstarts week ${day}: ${e.message}`); }
+  }
+  return map;
+}
+
 const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 async function main() {
@@ -95,8 +124,14 @@ async function main() {
     const k = norm(f.title); if (titles.has(k) || seen.has(k)) return false; seen.add(k); return true;
   });
   const films = [...past, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
+  const origs = await originalTitles();
+  let withOrig = 0;
+  for (const f of films) {
+    const o = origs.get(norm(f.title));
+    if (o && norm(o) !== norm(f.title)) { f.orig = o; withOrig++; }
+  }
   await writeFile(OUT, JSON.stringify({ source: URL_ + ' + filmstarts.de', fetched: new Date().toISOString(), films }) + '\n');
-  console.log(`releases.json: ${films.length} films (${past.length} already released this year), ${films[0].date} .. ${films.at(-1).date}`);
+  console.log(`releases.json: ${films.length} films (${past.length} already released this year, ${withOrig} with original title), ${films[0].date} .. ${films.at(-1).date}`);
 }
 
 if (process.argv[2]) {

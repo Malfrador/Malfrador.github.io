@@ -427,21 +427,47 @@
   $('btnAdd').addEventListener('click', addMovie);
   ['newTitle', 'newRuntime'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') addMovie(); }));
 
-  $('btnLookup').addEventListener('click', async () => {
+  // OMDb only knows original/English titles. If the title came from a suggestion we know the
+  // original title and release year (scraped from filmstarts), so try that first. Fallbacks:
+  // exact title match without year, then OMDb's fuzzy search. Max ~5 requests per click.
+  let picked = null;   // release entry chosen from the suggestions
+  async function omdb(params) {
+    const r = await fetch(`https://www.omdbapi.com/?type=movie&apikey=${encodeURIComponent(state.omdb)}&${new URLSearchParams(params)}`);
+    return r.json();
+  }
+  async function lookupRuntime() {
     const title = $('newTitle').value.trim(), msg = $('lookupMsg');
     if (!title) return $('newTitle').focus();
     if (!state.omdb) { msg.textContent = 'Set an OMDb API key below first, or type the runtime.'; return; }
-    msg.textContent = 'Looking up…';
+    const rel = picked && picked.title === title ? picked : allReleases.find(f => norm(f.title) === norm(title));
+    const year = rel ? +rel.date.slice(0, 4) : null;
+    const names = [...new Set([rel?.orig, title].filter(Boolean))];
+    msg.textContent = 'Looking up' + (rel?.orig ? ` "${rel.orig}"` : '') + '…';
     try {
-      const r = await fetch(`https://www.omdbapi.com/?type=movie&t=${encodeURIComponent(title)}&apikey=${encodeURIComponent(state.omdb)}`);
-      const j = await r.json();
-      if (j.Response === 'False') { msg.textContent = 'OMDb: ' + j.Error; return; }
-      const rt = parseInt(j.Runtime, 10);
-      if (!rt) { msg.textContent = `Found "${j.Title}" (${j.Year}) but no runtime. Enter manually.`; return; }
-      $('newTitle').value = j.Title; $('newRuntime').value = rt;
-      msg.textContent = `Found "${j.Title}" (${j.Year}), ${rt} min. Press Add.`;
+      let hit = null, noRuntime = null;
+      const consider = j => {
+        if (!j || j.Response === 'False') return false;
+        if (parseInt(j.Runtime, 10) > 0) { hit = j; return true; }
+        noRuntime = noRuntime || j; return false;
+      };
+      for (const t of names) {
+        if (year && consider(await omdb({ t, y: year }))) break;
+        if (consider(await omdb({ t }))) break;
+      }
+      if (!hit) {
+        const sr = await omdb({ s: names[0], ...(year && { y: year }) });
+        const first = sr.Search && sr.Search[0];
+        if (first) consider(await omdb({ i: first.imdbID }));
+      }
+      if (hit) {
+        const rt = parseInt(hit.Runtime, 10);
+        $('newRuntime').value = rt;
+        msg.textContent = `OMDb: "${hit.Title}" (${hit.Year}), ${rt} min. Check it, then press Add.`;
+      } else if (noRuntime) msg.textContent = `Found "${noRuntime.Title}" (${noRuntime.Year}) but OMDb has no runtime yet. Enter manually.`;
+      else msg.textContent = `Not found on OMDb${rel?.orig ? ` (also tried "${rel.orig}")` : ''}. Enter runtime manually.`;
     } catch (err) { msg.textContent = 'Lookup failed: ' + err.message; }
-  });
+  }
+  $('btnLookup').addEventListener('click', lookupRuntime);
 
   for (let i = 1; i <= SCREENS; i++) $('dScreen').add(new Option('Screen ' + i, i));
   const sel = () => state.shows.find(x => x.id === selected);
@@ -517,8 +543,9 @@
   const have = t => state.movies.some(m => norm(m.title) === norm(t));
 
   function pickRelease(f) {
+    picked = f;
     $('newTitle').value = f.title; $('sugg').hidden = true;
-    $('lookupMsg').textContent = `Starts ${dmy(f.date)} (${f.dist}). Enter runtime` + (state.omdb ? ' or press Lookup.' : '.');
+    $('lookupMsg').textContent = `Starts ${dmy(f.date)}${f.dist ? ' (' + f.dist + ')' : ''}${f.orig ? ', original title "' + f.orig + '"' : ''}. Enter runtime` + (state.omdb ? ' or press Lookup.' : '.');
     $('newRuntime').focus();
   }
 
