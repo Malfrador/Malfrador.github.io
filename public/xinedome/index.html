@@ -35,14 +35,14 @@
   .axis .track { height: 22px; position: relative; border-bottom: 1px solid #999; }
   .axis .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid #999; padding-left: 2px; font-size: 11px; }
   .lane { border-bottom: 1px solid #bbb; }
-  .lane .lab { height: 64px; }
+  .lane .lab { min-height: 74px; }
   .track { position: relative; flex: none; }
-  .lane .track { height: 64px; overflow: hidden; }
+  .lane .track { min-height: 74px; overflow: hidden; }
   .lane .track.over { background: #eef6ff; }
   .gl { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid #e3e3e3; pointer-events: none; }
   .gl.h { border-left-color: #aaa; }
   .gl.half { border-left-color: #ccc; }
-  .show { position: absolute; top: 4px; height: 56px; border: 1px solid #222; display: flex; cursor: grab; user-select: none; touch-action: none; overflow: hidden; z-index: 2; }
+  .show { position: absolute; top: 4px; height: 66px; border: 1px solid #222; display: flex; cursor: grab; user-select: none; touch-action: none; overflow: hidden; z-index: 2; }
   .show.sel { outline: 2px solid #000; outline-offset: 1px; z-index: 3; }
   .show.clash { border: 2px solid #d00; }
   .show.clash .info::after { content: " ⚠ overlap"; color: #d00; font-weight: bold; }
@@ -55,11 +55,31 @@
   .show .lang { pointer-events: auto; border: 1px solid #222; background: #fff; padding: 0 3px; font-size: 11px; cursor: pointer; }
   .show .lang.OV { background: #ffe08a; }
   .show .lang.OmU { background: #b6e3ff; }
+  .show .strip { position: absolute; left: 3px; bottom: 2px; display: flex; gap: 1px; pointer-events: auto; }
+  .strip i { display: block; width: 17px; height: 12px; border: 1px solid #555; background: repeating-linear-gradient(45deg, #ccc 0 2px, #eee 2px 4px); cursor: pointer; font: 9px/12px sans-serif; text-align: center; font-style: normal; color: #333; }
+  .strip i.DE { background: #fff; }
+  .strip i.OV { background: #ffe08a; }
+  .strip i.OmU { background: #b6e3ff; }
+  .strip i.cur { border: 2px solid #000; }
+  #tabs { display: flex; gap: 3px; padding: 0 10px 6px; position: sticky; left: 0; flex-wrap: wrap; align-items: center; }
+  #tabs button { padding: 1px 8px; border: 1px solid #888; background: #f4f4f4; }
+  #tabs button.on { background: #222; color: #fff; border-color: #222; }
+  #tabs .muted { margin-left: 8px; }
+  .ddays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 3px 0; text-align: center; }
+  .ddays label { font-size: 11px; }
+  .ddays select { width: 100%; padding: 0; font-size: 11px; }
+  .ddays select.OV { background: #ffe08a; }
+  .ddays select.OmU { background: #b6e3ff; }
+  .ddays select.off { background: #ddd; color: #777; }
+  .presets { display: flex; flex-wrap: wrap; gap: 3px; margin: 3px 0; }
+  .presets button { font-size: 11px; padding: 0 4px; }
+  #summary th.cur { background: #222; color: #fff; }
+  #summary td div { margin: 1px 0; }
   .ghost { position: fixed; pointer-events: none; z-index: 100; border: 1px dashed #000; background: rgba(255,255,255,.85); padding: 2px 6px; font-size: 12px; }
   #summary { margin: 14px 10px 0; width: calc(100% - 20px); border-collapse: collapse; position: sticky; left: 10px; table-layout: fixed; }
   #summary td, #summary th { border: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top; }
   #summary th { background: #f4f4f4; }
-  #summary tr > :first-child { width: 60px; }
+  #summary tr > :first-child { width: 64px; }
   #summary .lang { border: 1px solid #222; padding: 0 3px; font-size: 11px; }
   #summary .lang.OV { background: #ffe08a; }
   #summary .lang.OmU { background: #b6e3ff; }
@@ -115,7 +135,7 @@
   <input type="file" id="fileImport" accept="application/json" hidden>
   <button id="btnClearShows">Clear grid</button>
   <button onclick="window.print()">Print</button>
-  <span class="muted">Drag a movie onto a screen (or click movie, then screen). Click a screening to edit, Del removes.</span>
+  <span class="muted">Drag a movie onto a screen (or click movie, then screen). Click a screening to edit, Del removes. Day tabs: edits there apply to that day only.</span>
 </header>
 <div class="wrap">
   <div id="backdrop"></div>
@@ -155,7 +175,10 @@
       <div class="row"><b id="dTitle" style="flex:1"></b></div>
       <div class="row"><label>Screen</label><select id="dScreen"></select></div>
       <div class="row"><label>Start</label><input id="dStart" size="6" placeholder="HH:MM" title="24h, snaps to 5 min"></div>
-      <div class="row"><label>Version</label><select id="dLang"><option>DE</option><option>OV</option><option>OmU</option></select></div>
+      <div class="row"><label>Days &amp; version</label></div>
+      <div class="ddays" id="dDays"></div>
+      <div class="presets"><span class="muted">Only:</span><button data-p="all">all days</button><button data-p="weekend">Sa+So</button><button data-p="weekdays">Mo–Fr</button><button data-p="view" id="pView"></button></div>
+      <div class="presets"><span class="muted">All days:</span><button data-l="DE">DE</button><button data-l="OV">OV</button><button data-l="OmU">OmU</button></div>
       <div class="row muted" id="dTimes"></div>
       <div class="row"><button id="dDup">Duplicate</button><button id="dDel">Delete</button></div>
     </div>
@@ -163,6 +186,7 @@
   </aside>
   <div id="mobileBar" hidden></div>
   <main>
+    <div id="tabs"></div>
     <div class="grid" id="grid"></div>
     <table id="summary"></table>
   </main>
@@ -173,14 +197,25 @@
   const DAY_START = 12 * 60;   // 12:00
   const SPAN = 13 * 60;        // until 01:00 next day
   const SNAP = 5;
+  const ROW_H = 70;            // height of one screening row inside a screen lane
   const KEY = 'xinedome-scheduler-v1';
   const COLORS = ['#ffd6d6','#d6ffd9','#d6e4ff','#fff3c4','#f0d6ff','#d6fff8','#ffe2c4','#e6e6e6','#e8ffc4','#ffd6f0','#c4f0ff','#f5e0d0'];
 
   const $ = id => document.getElementById(id);
   const uid = () => Math.random().toString(36).slice(2, 9);
 
-  let state = load() || { plan: '', ads: 20, clean: 15, zoom: 'fit', omdb: '', movies: [], shows: [] };
-  if (!state.zoom) { state.zoom = 'fit'; delete state.px; }
+  // Week model: every screening has days[0..6] (Do..Mi, the cinema week) = 'DE' | 'OV' | 'OmU' | null.
+  // Default is all seven days; odd days are exceptions (other version, or a separate day-only screening).
+  const DAYS = ['Do', 'Fr', 'Sa', 'So', 'Mo', 'Di', 'Mi'];
+  const LANGS = ['DE', 'OV', 'OmU'];
+  const PRESETS = { all: [0, 1, 2, 3, 4, 5, 6], weekend: [2, 3], weekdays: [0, 1, 4, 5, 6] };
+  function migrate(st) {
+    (st.shows || []).forEach(sh => { if (!Array.isArray(sh.days)) { sh.days = Array(7).fill(sh.lang || 'DE'); delete sh.lang; } });
+    if (typeof st.view !== 'number') st.view = -1;   // -1 = whole week, 0..6 = single day
+    if (!st.zoom) { st.zoom = 'fit'; delete st.px; }
+    return st;
+  }
+  let state = migrate(load() || { plan: '', ads: 20, clean: 15, zoom: 'fit', omdb: '', movies: [], shows: [] });
   let PX = 2;   // current pixels per minute (from zoom setting, or fitted to the window)
   function computePx() {
     if (state.zoom !== 'fit') return +state.zoom;
@@ -208,6 +243,41 @@
   const movieOf = s => state.movies.find(m => m.id === s.movie);
   const filmEnd = s => s.start + state.ads + (movieOf(s)?.runtime || 0);
   const blockEnd = s => filmEnd(s) + state.clean;
+  const V = () => state.view;                                  // current tab
+  const runsOn = (s, d) => !!s.days[d];
+  const activeDays = s => DAYS.map((_, d) => d).filter(d => s.days[d]);
+  const visible = s => V() < 0 ? activeDays(s).length > 0 : runsOn(s, V());
+  const mainLang = s => { const c = {}; activeDays(s).forEach(d => c[s.days[d]] = (c[s.days[d]] || 0) + 1); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 'DE'; };
+  function langLabel(s) {
+    if (V() >= 0) return s.days[V()];
+    const set = new Set(activeDays(s).map(d => s.days[d]));
+    return set.size === 1 ? [...set][0] : 'mix';
+  }
+  function daysText(s) {
+    const a = activeDays(s);
+    if (a.length === 7) return 'daily';
+    return a.map(d => DAYS[d]).join(' ');
+  }
+  // In a day tab, editing a screening that also runs on other days splits off an exception for this day.
+  function forDay(s) {
+    const d = V();
+    if (d < 0 || activeDays(s).length === 1) return s;
+    const c = { ...s, id: uid(), days: Array(7).fill(null) };
+    c.days[d] = s.days[d]; s.days[d] = null;
+    state.shows.push(c); if (selected === s.id) selected = c.id;
+    return c;
+  }
+  function newShow(movie, screen, start) {
+    const d = V(), days = d < 0 ? Array(7).fill('DE') : DAYS.map((_, i) => i === d ? 'DE' : null);
+    const s = { id: uid(), movie, screen, start, days };
+    state.shows.push(s); selected = s.id;
+    if (d >= 0) {   // day-only screening: offer to drop what it collides with on that day
+      const hit = state.shows.filter(o => o !== s && o.screen === screen && runsOn(o, d) && movieOf(o) && o.start < blockEnd(s) && s.start < blockEnd(o));
+      if (hit.length && confirm(`Remove ${hit.map(o => '"' + movieOf(o).title + '" ' + fmt(o.start)).join(', ')} on ${DAYS[d]} only?`))
+        hit.forEach(o => { o.days[d] = null; if (!activeDays(o).length) state.shows = state.shows.filter(x => x !== o); });
+    }
+    return s;
+  }
 
   // ---------- rendering ----------
   function renderGrid() {
@@ -236,10 +306,32 @@
         l.className = 'gl' + (m % 60 === 0 ? ' h' : m % 30 === 0 ? ' half' : '');
         l.style.left = m * px + 'px'; tr.appendChild(l);
       }
-      state.shows.filter(s => s.screen === sc).forEach(s => tr.appendChild(showEl(s, clashes.has(s.id))));
+      // screenings that share a time slot (on different days, or clashing) go into stacked sub-rows
+      const rowEnds = [];
+      state.shows.filter(s => s.screen === sc && visible(s) && movieOf(s)).sort((a, b) => a.start - b.start).forEach(s => {
+        let r = rowEnds.findIndex(e => e <= s.start); if (r < 0) r = rowEnds.length;
+        rowEnds[r] = blockEnd(s);
+        const el = showEl(s, clashes.has(s.id)); el.style.top = 4 + r * ROW_H + 'px'; tr.appendChild(el);
+      });
+      tr.style.height = Math.max(1, rowEnds.length) * ROW_H + 4 + 'px';
       lane.appendChild(tr); g.appendChild(lane);
     }
-    renderSummary();
+    renderTabs(); renderSummary();
+  }
+
+  function renderTabs() {
+    const t = $('tabs'); t.innerHTML = '';
+    [-1, 0, 1, 2, 3, 4, 5, 6].forEach(d => {
+      const b = document.createElement('button');
+      b.textContent = d < 0 ? 'Week' : DAYS[d];
+      if (d === V()) b.className = 'on';
+      b.addEventListener('click', () => { state.view = d; commit(); });
+      t.appendChild(b);
+    });
+    const m = document.createElement('span'); m.className = 'muted';
+    m.textContent = V() < 0 ? 'Whole week: strip under each screening = Do…Mi, click a cell to cycle off/DE/OV/OmU.'
+                            : `Only ${DAYS[V()]}: moving, new screenings and deleting here affect ${DAYS[V()]} only.`;
+    t.appendChild(m);
   }
 
   function showEl(s, clash) {
@@ -250,32 +342,46 @@
     el.dataset.id = s.id;
     el.style.left = s.start * px + 'px';
     el.style.background = mv.color;
-    el.title = `${mv.title} [${s.lang}]\nStart ${fmt(s.start)} · film ${fmt(s.start + state.ads)}–${fmt(filmEnd(s))} · free ${fmt(blockEnd(s))}`;
+    el.title = `${mv.title}\n${DAYS.map((n, d) => n + ' ' + (s.days[d] || '–')).join(' · ')}\nStart ${fmt(s.start)} · film ${fmt(s.start + state.ads)}–${fmt(filmEnd(s))} · free ${fmt(blockEnd(s))}`;
     el.innerHTML =
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
       `<div class="clean" style="width:${state.clean * px}px"></div>` +
-      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${s.lang}">${s.lang}</span><br><span class="muted">${mv.runtime}′ · free ${fmt(blockEnd(s))}</span></div>`;
+      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s)}">${langLabel(s)}</span><br><span class="muted">${mv.runtime}′ · free ${fmt(blockEnd(s))}</span></div>` +
+      `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n[0]}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = mv.title;
     el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + state.clean) * px - 6) + 'px';
     el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
     el.querySelector('.lang').addEventListener('click', e => {
       e.stopPropagation();
-      const order = ['DE', 'OV', 'OmU'];
-      s.lang = order[(order.indexOf(s.lang) + 1) % 3];
+      const next = l => LANGS[(LANGS.indexOf(l) + 1) % 3];
+      if (V() >= 0) s.days[V()] = next(s.days[V()]);
+      else { const l = next(langLabel(s) === 'mix' ? 'OmU' : langLabel(s)); activeDays(s).forEach(d => s.days[d] = l); }
       selected = s.id; commit();
+    });
+    const strip = el.querySelector('.strip');
+    strip.addEventListener('pointerdown', e => e.stopPropagation());
+    strip.addEventListener('click', e => {
+      e.stopPropagation();
+      const d = +e.target.dataset.d; if (isNaN(d)) return;
+      const cyc = [null, 'DE', 'OV', 'OmU'];
+      let v = cyc[(cyc.indexOf(s.days[d]) + 1) % 4];
+      if (!v && activeDays(s).length === 1) v = 'DE';   // keep at least one day; delete removes the screening
+      s.days[d] = v; selected = s.id; commit();
     });
     el.addEventListener('pointerdown', e => startDrag(e, { type: 'show', show: s, el }));
     return el;
   }
 
+  // overlaps only count when two screenings actually run on the same day
   function findClashes() {
     const out = new Set();
-    for (let sc = 1; sc <= SCREENS; sc++) {
-      const list = state.shows.filter(s => s.screen === sc && movieOf(s)).sort((a, b) => a.start - b.start);
-      for (let i = 0; i < list.length; i++)
-        for (let j = i + 1; j < list.length && list[j].start < blockEnd(list[i]); j++) { out.add(list[i].id); out.add(list[j].id); }
-    }
+    for (const d of V() < 0 ? [0, 1, 2, 3, 4, 5, 6] : [V()])
+      for (let sc = 1; sc <= SCREENS; sc++) {
+        const list = state.shows.filter(s => s.screen === sc && runsOn(s, d) && movieOf(s)).sort((a, b) => a.start - b.start);
+        for (let i = 0; i < list.length; i++)
+          for (let j = i + 1; j < list.length && list[j].start < blockEnd(list[i]); j++) { out.add(list[i].id); out.add(list[j].id); }
+      }
     return out;
   }
 
@@ -315,24 +421,33 @@
     $('dTitle').textContent = mv.title;
     $('dScreen').value = s.screen;
     $('dStart').value = fmt(s.start);
-    $('dLang').value = s.lang;
-    $('dTimes').textContent = `ads ${fmt(s.start)} · film ${fmt(s.start + state.ads)}–${fmt(filmEnd(s))} · screen free ${fmt(blockEnd(s))}`;
+    const dd = $('dDays'); dd.innerHTML = '';
+    DAYS.forEach((n, d) => {
+      const c = document.createElement('div');
+      c.innerHTML = `<label>${n}</label><select class="${s.days[d] || 'off'}"><option value="">–</option>${LANGS.map(l => `<option>${l}</option>`).join('')}</select>`;
+      const se = c.querySelector('select'); se.value = s.days[d] || '';
+      se.addEventListener('change', () => {
+        s.days[d] = se.value || null;
+        if (!activeDays(s).length) s.days[d] = 'DE';
+        commit();
+      });
+      dd.appendChild(c);
+    });
+    $('pView').hidden = V() < 0; $('pView').textContent = V() < 0 ? '' : DAYS[V()];
+    $('dTimes').textContent = `${daysText(s)} · ads ${fmt(s.start)} · film ${fmt(s.start + state.ads)}–${fmt(filmEnd(s))} · screen free ${fmt(blockEnd(s))}`;
   }
 
+  // week plan: screens x days, each cell lists that day's screenings
   function renderSummary() {
-    const lists = [];
-    for (let sc = 1; sc <= SCREENS; sc++) lists.push(state.shows.filter(s => s.screen === sc && movieOf(s)).sort((a, b) => a.start - b.start));
-    const cols = Math.max(1, ...lists.map(l => l.length));
-    let h = `<tr><th>Screen</th>${Array.from({ length: cols }, (_, i) => `<th>${i + 1}.</th>`).join('')}</tr>`;
-    lists.forEach((list, i) => {
-      h += `<tr><th>${i + 1}</th>`;
-      for (let c = 0; c < cols; c++) {
-        const s = list[c];
-        h += s ? `<td><span class="sw" style="background:${movieOf(s).color}"></span><b>${fmt(s.start)}</b>–${fmt(filmEnd(s))} ${esc(movieOf(s).title)} <span class="lang ${s.lang}">${s.lang}</span></td>`
-               : `<td><span class="muted">${list.length || c ? '' : '–'}</span></td>`;
-      }
+    let h = `<tr><th>Screen</th>${DAYS.map((n, d) => `<th class="${d === V() ? 'cur' : ''}">${n}</th>`).join('')}</tr>`;
+    for (let sc = 1; sc <= SCREENS; sc++) {
+      h += `<tr><th>${sc}</th>`;
+      DAYS.forEach((_, d) => {
+        const list = state.shows.filter(s => s.screen === sc && runsOn(s, d) && movieOf(s)).sort((a, b) => a.start - b.start);
+        h += '<td>' + list.map(s => `<div><span class="sw" style="background:${movieOf(s).color}"></span><b>${fmt(s.start)}</b> ${esc(movieOf(s).title)} <span class="lang ${s.days[d]}">${s.days[d]}</span></div>`).join('') + '</td>';
+      });
       h += '</tr>';
-    });
+    }
     $('summary').innerHTML = h;
   }
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -394,10 +509,9 @@
       armed = armed === d.mv.id ? null : d.mv.id; armedAt = Date.now();
       if (armed && mq.matches) document.body.classList.remove('panel');
     } else if (d.type === 'new' && d.target && d.moved) {
-      const s = { id: uid(), movie: d.mv.id, screen: d.target.screen, start: d.target.start, lang: 'DE' };
-      state.shows.push(s); selected = s.id;
+      newShow(d.mv.id, d.target.screen, d.target.start);
     } else if (d.type === 'show' && d.target && d.moved) {
-      d.show.screen = d.target.screen; d.show.start = d.target.start;
+      const t = forDay(d.show); t.screen = d.target.screen; t.start = d.target.start;
     }
     commit();
   }
@@ -471,24 +585,36 @@
 
   for (let i = 1; i <= SCREENS; i++) $('dScreen').add(new Option('Screen ' + i, i));
   const sel = () => state.shows.find(x => x.id === selected);
-  $('dScreen').addEventListener('change', e => { sel().screen = +e.target.value; commit(); });
-  $('dStart').addEventListener('change', e => { const t = parseTime(e.target.value); if (t !== null && t < SPAN) { sel().start = clampStart(snap(t)); } commit(); });
-  $('dLang').addEventListener('change', e => { sel().lang = e.target.value; commit(); });
+  $('dScreen').addEventListener('change', e => { forDay(sel()).screen = +e.target.value; commit(); });
+  $('dStart').addEventListener('change', e => { const t = parseTime(e.target.value); if (t !== null && t < SPAN) { forDay(sel()).start = clampStart(snap(t)); } commit(); });
+  document.querySelectorAll('#detail [data-p]').forEach(b => b.addEventListener('click', () => {
+    const s = sel(), l = mainLang(s), set = b.dataset.p === 'view' ? [V()] : PRESETS[b.dataset.p];
+    s.days = s.days.map((v, d) => set.includes(d) ? (v || l) : null);
+    commit();
+  }));
+  document.querySelectorAll('#detail [data-l]').forEach(b => b.addEventListener('click', () => {
+    const s = sel(); activeDays(s).forEach(d => s.days[d] = b.dataset.l); commit();
+  }));
   $('dDel').addEventListener('click', delSel);
   $('dDup').addEventListener('click', () => {
-    const s = sel(); const n = { ...s, id: uid(), start: clampStart(snap(blockEnd(s))) };
+    const s = sel(); const n = { ...s, id: uid(), days: [...s.days], start: clampStart(snap(blockEnd(s))) };
     state.shows.push(n); selected = n.id; commit();
   });
-  function delSel() { state.shows = state.shows.filter(x => x.id !== selected); selected = null; commit(); }
+  function delSel() {
+    const s = sel();
+    if (s && V() >= 0 && activeDays(s).length > 1) s.days[V()] = null;   // day tab: drop this day only
+    else state.shows = state.shows.filter(x => x.id !== selected);
+    selected = null; commit();
+  }
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && armed) { armed = null; commit(); return; }
     if (!selected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     const s = sel(); if (!s) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSel(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); s.start = clampStart(s.start - SNAP); commit(); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); s.start = clampStart(s.start + SNAP); commit(); }
-    else if (e.key === 'ArrowUp' && s.screen > 1) { e.preventDefault(); s.screen--; commit(); }
-    else if (e.key === 'ArrowDown' && s.screen < SCREENS) { e.preventDefault(); s.screen++; commit(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); const t = forDay(s); t.start = clampStart(t.start - SNAP); commit(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); const t = forDay(s); t.start = clampStart(t.start + SNAP); commit(); }
+    else if (e.key === 'ArrowUp' && s.screen > 1) { e.preventDefault(); forDay(s).screen--; commit(); }
+    else if (e.key === 'ArrowDown' && s.screen < SCREENS) { e.preventDefault(); forDay(s).screen++; commit(); }
     else if (e.key === 'Escape') { selected = null; armed = null; commit(); }
   });
 
@@ -506,8 +632,7 @@
     try {
       const d = JSON.parse(await f.text());
       if (!Array.isArray(d.movies) || !Array.isArray(d.shows)) throw new Error('not a plan file');
-      state = { ...state, ...d, omdb: state.omdb }; selected = null;
-      if (!state.zoom) state.zoom = 'fit';
+      state = migrate({ ...state, ...d, omdb: state.omdb }); selected = null;
       ['adsMin', 'cleanMin', 'zoom'].forEach((id, i) => $(id).value = state[['ads', 'clean', 'zoom'][i]]);
       $('planName').value = state.plan || '';
       commit();
@@ -521,8 +646,7 @@
     const tr = e.target.closest('.lane .track');
     if (!armed || !tr || e.target.closest('.show') || Date.now() - armedAt < 500) return;  // ignore the click from the arming tap itself
     const start = clampStart(snap((e.clientX - tr.getBoundingClientRect().left) / PX));
-    const s = { id: uid(), movie: armed, screen: +tr.dataset.screen, start, lang: 'DE' };
-    state.shows.push(s); selected = s.id; armed = null; commit();
+    newShow(armed, +tr.dataset.screen, start); armed = null; commit();
   });
   $('armMsg').addEventListener('click', () => { armed = null; commit(); });
 
