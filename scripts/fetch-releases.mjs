@@ -1,6 +1,6 @@
 // Scrapes the German release plan from insidekino.de into public/xinedome/releases.json.
-// Not part of the build: run manually (`bun scripts/fetch-releases.mjs`) to refresh the snapshot.
-// On failure it leaves the existing file untouched.
+// Runs in the deploy workflow before the build. On any failure it leaves the existing
+// (committed) file untouched and exits 0, so a broken scrape never blocks a deploy.
 import { readFile, writeFile } from 'node:fs/promises';
 
 const URL_ = 'https://insidekino.de/DStarts/DStartplan.htm';
