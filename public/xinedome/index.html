@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Xinedome Scheduler</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; background: #fff; color: #111; }
+  header { padding: 6px 10px; border-bottom: 1px solid #999; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header b { font-size: 14px; }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  .wrap { display: flex; align-items: flex-start; }
+  aside { width: 300px; flex: none; padding: 8px 10px; border-right: 1px solid #999; min-height: calc(100vh - 34px); }
+  aside h3 { margin: 12px 0 4px; font-size: 13px; border-bottom: 1px solid #ccc; }
+  aside h3:first-child { margin-top: 0; }
+  .row { display: flex; gap: 4px; align-items: center; margin: 3px 0; }
+  .row label { flex: 1; }
+  input[type=number] { width: 60px; }
+  #newTitle { flex: 1; min-width: 0; }
+  .movie { display: flex; align-items: center; gap: 4px; border: 1px solid #555; padding: 3px 4px; margin: 3px 0; cursor: grab; user-select: none; touch-action: none; }
+  .movie .sw { width: 10px; height: 18px; flex: none; border: 1px solid #333; }
+  .movie .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .movie input { width: 48px; }
+  .movie button { padding: 0 4px; }
+  .muted { color: #666; font-size: 12px; }
+  #detail { border: 1px solid #555; padding: 6px; background: #f4f4f4; }
+  #detail[hidden] { display: none; }
+  main { flex: 1; min-width: 0; overflow-x: auto; padding: 8px 0 20px; }
+  .grid { position: relative; }
+  .axis, .lane { display: flex; }
+  .lab { width: 70px; flex: none; position: sticky; left: 0; background: #fff; z-index: 5; border-right: 1px solid #999; padding: 0 6px; display: flex; align-items: center; font-weight: bold; }
+  .axis .track { height: 22px; position: relative; border-bottom: 1px solid #999; }
+  .axis .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid #999; padding-left: 2px; font-size: 11px; }
+  .lane { border-bottom: 1px solid #bbb; }
+  .lane .lab { height: 64px; }
+  .track { position: relative; flex: none; }
+  .lane .track { height: 64px; }
+  .lane .track.over { background: #eef6ff; }
+  .gl { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid #e3e3e3; pointer-events: none; }
+  .gl.h { border-left-color: #aaa; }
+  .gl.half { border-left-color: #ccc; }
+  .show { position: absolute; top: 4px; height: 56px; border: 1px solid #222; display: flex; cursor: grab; user-select: none; touch-action: none; overflow: hidden; z-index: 2; }
+  .show.sel { outline: 2px solid #000; outline-offset: 1px; z-index: 3; }
+  .show.clash { border: 2px solid #d00; }
+  .show.clash .info::after { content: " ⚠ overlap"; color: #d00; font-weight: bold; }
+  .show.late { border-style: dashed; }
+  .show .ads { flex: none; background: repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 2px, transparent 2px 5px); }
+  .show .film { flex: none; position: relative; }
+  .show .clean { flex: none; background: repeating-linear-gradient(45deg, #ddd 0 4px, #fff 4px 8px); border-left: 1px dashed #555; }
+  .show .info { position: absolute; left: 3px; top: 2px; right: 2px; font-size: 11px; line-height: 1.25; white-space: nowrap; pointer-events: none; }
+  .show .info .n { font-weight: bold; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .show .lang { pointer-events: auto; border: 1px solid #222; background: #fff; padding: 0 3px; font-size: 11px; cursor: pointer; }
+  .show .lang.OV { background: #ffe08a; }
+  .show .lang.OmU { background: #b6e3ff; }
+  .ghost { position: fixed; pointer-events: none; z-index: 100; border: 1px dashed #000; background: rgba(255,255,255,.85); padding: 2px 6px; font-size: 12px; }
+  #summary { margin: 10px 10px 0 80px; border-collapse: collapse; }
+  #summary td, #summary th { border: 1px solid #bbb; padding: 2px 6px; text-align: left; vertical-align: top; }
+  @media print { aside, header button, header label, header input { display: none; } main { overflow: visible; } }
+</style>
+</head>
+<body>
+<header>
+  <b>XINEDOME // scheduler</b>
+  <label>Plan: <input id="planName" placeholder="e.g. Fr 04.12." size="14"></label>
+  <button id="btnExport">Export JSON</button>
+  <button id="btnImport">Import JSON</button>
+  <input type="file" id="fileImport" accept="application/json" hidden>
+  <button id="btnClearShows">Clear grid</button>
+  <button onclick="window.print()">Print</button>
+  <span class="muted">Drag movies onto a screen. Snap 5 min. Click a screening to edit. Del = remove.</span>
+</header>
+<div class="wrap">
+  <aside>
+    <h3>Settings (all movies)</h3>
+    <div class="row"><label for="adsMin">Ads/trailers before film (min)</label><input type="number" id="adsMin" min="0" step="5"></div>
+    <div class="row"><label for="cleanMin">Cleaning after film (min)</label><input type="number" id="cleanMin" min="0" step="5"></div>
+    <div class="row"><label for="pxMin">Zoom (px/min)</label><input type="number" id="pxMin" min="0.5" max="6" step="0.5"></div>
+
+    <h3>Add movie</h3>
+    <div class="row"><input id="newTitle" placeholder="Title"><input type="number" id="newRuntime" placeholder="min" min="1"></div>
+    <div class="row"><button id="btnAdd">Add</button><button id="btnLookup" title="Fetch runtime from OMDb (IMDb data)">Lookup runtime</button></div>
+    <div class="row muted" id="lookupMsg"></div>
+    <details>
+      <summary class="muted">OMDb API key (optional, for lookup)</summary>
+      <div class="row"><input id="omdbKey" placeholder="key" style="flex:1"></div>
+      <div class="muted">Free key at omdbapi.com/apikey.aspx. Stored only in this browser.</div>
+    </details>
+
+    <h3>Movies</h3>
+    <div id="movies"></div>
+    <div class="muted" id="noMovies">No movies yet.</div>
+
+    <h3>Selected screening</h3>
+    <div id="detail" hidden>
+      <div class="row"><b id="dTitle" style="flex:1"></b></div>
+      <div class="row"><label>Screen</label><select id="dScreen"></select></div>
+      <div class="row"><label>Start</label><input id="dStart" size="6" placeholder="HH:MM" title="24h, snaps to 5 min"></div>
+      <div class="row"><label>Version</label><select id="dLang"><option>DE</option><option>OV</option><option>OmU</option></select></div>
+      <div class="row muted" id="dTimes"></div>
+      <div class="row"><button id="dDup">Duplicate</button><button id="dDel">Delete</button></div>
+    </div>
+    <div class="muted" id="noSel">Nothing selected.</div>
+  </aside>
+  <main>
+    <div class="grid" id="grid"></div>
+    <table id="summary"></table>
+  </main>
+</div>
+<script>
+(() => {
+  const SCREENS = 8;
+  const DAY_START = 12 * 60;   // 12:00
+  const SPAN = 13 * 60;        // until 01:00 next day
+  const SNAP = 5;
+  const KEY = 'xinedome-scheduler-v1';
+  const COLORS = ['#ffd6d6','#d6ffd9','#d6e4ff','#fff3c4','#f0d6ff','#d6fff8','#ffe2c4','#e6e6e6','#e8ffc4','#ffd6f0','#c4f0ff','#f5e0d0'];
+
+  const $ = id => document.getElementById(id);
+  const uid = () => Math.random().toString(36).slice(2, 9);
+
+  let state = load() || { plan: '', ads: 20, clean: 15, px: 2, omdb: '', movies: [], shows: [] };
+  let selected = null;
+
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
+
+  // minutes offset from 12:00 -> "HH:MM"
+  function fmt(off) {
+    const t = (DAY_START + off) % 1440;
+    return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  }
+  function parseTime(s) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); if (!m) return null;
+    let t = (+m[1]) * 60 + (+m[2]) - DAY_START; if (t < 0) t += 1440;
+    return t;
+  }
+  const snap = v => Math.round(v / SNAP) * SNAP;
+  const clampStart = v => Math.max(0, Math.min(SPAN - SNAP, v));
+  const movieOf = s => state.movies.find(m => m.id === s.movie);
+  const filmEnd = s => s.start + state.ads + (movieOf(s)?.runtime || 0);
+  const blockEnd = s => filmEnd(s) + state.clean;
+
+  // ---------- rendering ----------
+  function renderGrid() {
+    const px = state.px, W = SPAN * px;
+    const g = $('grid'); g.innerHTML = '';
+    const axis = document.createElement('div'); axis.className = 'axis';
+    axis.innerHTML = '<div class="lab">Screen</div>';
+    const at = document.createElement('div'); at.className = 'track'; at.style.width = W + 'px';
+    for (let m = 0; m <= SPAN; m += 30) {
+      const t = document.createElement('div'); t.className = 'tick'; t.style.left = m * px + 'px';
+      t.textContent = m % 60 === 0 ? fmt(m) : (px >= 1.5 ? ':30' : '');
+      if (m % 60) t.style.borderLeftColor = '#ccc';
+      at.appendChild(t);
+    }
+    axis.appendChild(at); g.appendChild(axis);
+
+    const clashes = findClashes();
+    for (let sc = 1; sc <= SCREENS; sc++) {
+      const lane = document.createElement('div'); lane.className = 'lane';
+      lane.innerHTML = `<div class="lab">${sc}</div>`;
+      const tr = document.createElement('div'); tr.className = 'track'; tr.dataset.screen = sc; tr.style.width = W + 'px';
+      for (let m = 0; m <= SPAN; m += 15) {
+        const l = document.createElement('div');
+        l.className = 'gl' + (m % 60 === 0 ? ' h' : m % 30 === 0 ? ' half' : '');
+        l.style.left = m * px + 'px'; tr.appendChild(l);
+      }
+      state.shows.filter(s => s.screen === sc).forEach(s => tr.appendChild(showEl(s, clashes.has(s.id))));
+      lane.appendChild(tr); g.appendChild(lane);
+    }
+    renderSummary();
+  }
+
+  function showEl(s, clash) {
+    const mv = movieOf(s); if (!mv) return document.createComment('');
+    const px = state.px;
+    const el = document.createElement('div');
+    el.className = 'show' + (s.id === selected ? ' sel' : '') + (clash ? ' clash' : '') + (blockEnd(s) > SPAN ? ' late' : '');
+    el.dataset.id = s.id;
+    el.style.left = s.start * px + 'px';
+    el.style.background = mv.color;
+    el.title = `${mv.title} [${s.lang}]\nStart ${fmt(s.start)} · film ${fmt(s.start + state.ads)}–${fmt(filmEnd(s))} · free ${fmt(blockEnd(s))}`;
+    el.innerHTML =
+      `<div class="ads" style="width:${state.ads * px}px"></div>` +
+      `<div class="film" style="width:${mv.runtime * px}px"></div>` +
+      `<div class="clean" style="width:${state.clean * px}px"></div>` +
+      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${s.lang}">${s.lang}</span><br><span class="muted">${mv.runtime}′ · free ${fmt(blockEnd(s))}</span></div>`;
+    el.querySelector('.n').textContent = mv.title;
+    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + state.clean) * px - 6) + 'px';
+    el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
+    el.querySelector('.lang').addEventListener('click', e => {
+      e.stopPropagation();
+      const order = ['DE', 'OV', 'OmU'];
+      s.lang = order[(order.indexOf(s.lang) + 1) % 3];
+      selected = s.id; commit();
+    });
+    el.addEventListener('pointerdown', e => startDrag(e, { type: 'show', show: s, el }));
+    return el;
+  }
+
+  function findClashes() {
+    const out = new Set();
+    for (let sc = 1; sc <= SCREENS; sc++) {
+      const list = state.shows.filter(s => s.screen === sc && movieOf(s)).sort((a, b) => a.start - b.start);
+      for (let i = 0; i < list.length; i++)
+        for (let j = i + 1; j < list.length && list[j].start < blockEnd(list[i]); j++) { out.add(list[i].id); out.add(list[j].id); }
+    }
+    return out;
+  }
+
+  function renderMovies() {
+    const box = $('movies'); box.innerHTML = '';
+    $('noMovies').hidden = state.movies.length > 0;
+    state.movies.forEach(mv => {
+      const d = document.createElement('div'); d.className = 'movie';
+      const n = state.shows.filter(s => s.movie === mv.id).length;
+      d.innerHTML = `<span class="sw" style="background:${mv.color}"></span><span class="t"></span><span class="muted">×${n}</span><input type="number" min="1" title="Runtime (min)"><button title="Remove movie and its screenings">×</button>`;
+      d.querySelector('.t').textContent = mv.title; d.querySelector('.t').title = mv.title;
+      const inp = d.querySelector('input'); inp.value = mv.runtime;
+      inp.addEventListener('pointerdown', e => e.stopPropagation());
+      inp.addEventListener('change', () => { const v = +inp.value; if (v > 0) { mv.runtime = v; commit(); } });
+      const b = d.querySelector('button');
+      b.addEventListener('pointerdown', e => e.stopPropagation());
+      b.addEventListener('click', () => {
+        if (n && !confirm(`Remove "${mv.title}" and its ${n} screening(s)?`)) return;
+        state.movies = state.movies.filter(m => m !== mv);
+        state.shows = state.shows.filter(s => s.movie !== mv.id);
+        commit();
+      });
+      d.addEventListener('pointerdown', e => startDrag(e, { type: 'new', movie: mv }));
+      box.appendChild(d);
+    });
+  }
+
+  function renderDetail() {
+    const s = state.shows.find(x => x.id === selected);
+    $('detail').hidden = !s; $('noSel').hidden = !!s;
+    if (!s) return;
+    const mv = movieOf(s);
+    $('dTitle').textContent = mv.title;
+    $('dScreen').value = s.screen;
+    $('dStart').value = fmt(s.start);
+    $('dLang').value = s.lang;
+    $('dTimes').textContent = `ads ${fmt(s.start)} · film ${fmt(s.start + state.ads)}–${fmt(filmEnd(s))} · screen free ${fmt(blockEnd(s))}`;
+  }
+
+  function renderSummary() {
+    const t = $('summary');
+    const rows = [];
+    for (let sc = 1; sc <= SCREENS; sc++) {
+      const list = state.shows.filter(s => s.screen === sc && movieOf(s)).sort((a, b) => a.start - b.start);
+      const cells = list.map(s => `${fmt(s.start)} ${esc(movieOf(s).title)} (${s.lang}) –${fmt(filmEnd(s))}`).join('<br>');
+      rows.push(`<tr><th>${sc}</th><td>${cells || '<span class="muted">–</span>'}</td></tr>`);
+    }
+    t.innerHTML = `<tr><th>Screen</th><th>Screenings (start, title, version, end)</th></tr>` + rows.join('');
+  }
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function commit() { save(); renderMovies(); renderGrid(); renderDetail(); }
+
+  // ---------- drag & drop (pointer events: mouse + touch) ----------
+  let drag = null;
+  function startDrag(e, info) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const mv = info.type === 'new' ? info.movie : movieOf(info.show);
+    let grabOffsetMin = 0;
+    if (info.type === 'show') {
+      const r = info.el.getBoundingClientRect();
+      grabOffsetMin = (e.clientX - r.left) / state.px;
+      selected = info.show.id;
+    }
+    const ghost = document.createElement('div'); ghost.className = 'ghost';
+    document.body.appendChild(ghost);
+    drag = { ...info, mv, grabOffsetMin, ghost, x0: e.clientX, y0: e.clientY, moved: false, target: null };
+    move(e);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end, { once: true });
+    window.addEventListener('pointercancel', end, { once: true });
+  }
+  function targetAt(x, y) {
+    const tr = [...document.querySelectorAll('.lane .track')].find(t => {
+      const r = t.getBoundingClientRect(); return y >= r.top && y < r.bottom && x >= r.left - 200 && x <= r.right + 200;
+    });
+    if (!tr) return null;
+    const r = tr.getBoundingClientRect();
+    const start = clampStart(snap((x - r.left) / state.px - drag.grabOffsetMin));
+    return { screen: +tr.dataset.screen, start, tr };
+  }
+  function move(e) {
+    if (!drag) return;
+    if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > 3) drag.moved = true;
+    document.querySelectorAll('.track.over').forEach(t => t.classList.remove('over'));
+    const t = targetAt(e.clientX, e.clientY); drag.target = t;
+    drag.ghost.style.left = e.clientX + 12 + 'px'; drag.ghost.style.top = e.clientY + 12 + 'px';
+    if (t) {
+      t.tr.classList.add('over');
+      const end = t.start + state.ads + drag.mv.runtime;
+      drag.ghost.textContent = `${drag.mv.title} → Screen ${t.screen} ${fmt(t.start)}–${fmt(end)}`;
+      if (drag.type === 'show' && drag.moved) { drag.el.style.left = t.start * state.px + 'px'; drag.el.style.opacity = .6; }
+    } else drag.ghost.textContent = drag.type === 'show' ? `${drag.mv.title} (drop outside = keep)` : drag.mv.title;
+  }
+  function end() {
+    window.removeEventListener('pointermove', move);
+    const d = drag; drag = null; if (!d) return;
+    d.ghost.remove();
+    if (d.type === 'new' && d.target && d.moved) {
+      const s = { id: uid(), movie: d.mv.id, screen: d.target.screen, start: d.target.start, lang: 'DE' };
+      state.shows.push(s); selected = s.id;
+    } else if (d.type === 'show' && d.target && d.moved) {
+      d.show.screen = d.target.screen; d.show.start = d.target.start;
+    }
+    commit();
+  }
+
+  // ---------- controls ----------
+  function bindNum(id, key, min) {
+    const el = $(id); el.value = state[key];
+    el.addEventListener('change', () => { const v = +el.value; if (!isNaN(v) && v >= min) { state[key] = v; commit(); } else el.value = state[key]; });
+  }
+  bindNum('adsMin', 'ads', 0); bindNum('cleanMin', 'clean', 0); bindNum('pxMin', 'px', 0.5);
+  $('planName').value = state.plan || '';
+  $('planName').addEventListener('input', e => { state.plan = e.target.value; save(); });
+  $('omdbKey').value = state.omdb || '';
+  $('omdbKey').addEventListener('change', e => { state.omdb = e.target.value.trim(); save(); });
+
+  function addMovie() {
+    const title = $('newTitle').value.trim(), rt = +$('newRuntime').value;
+    if (!title) return $('newTitle').focus();
+    if (!(rt > 0)) { $('lookupMsg').textContent = 'Enter runtime in minutes (or use lookup).'; return $('newRuntime').focus(); }
+    state.movies.push({ id: uid(), title, runtime: rt, color: COLORS[state.movies.length % COLORS.length] });
+    $('newTitle').value = ''; $('newRuntime').value = ''; $('lookupMsg').textContent = '';
+    commit(); $('newTitle').focus();
+  }
+  $('btnAdd').addEventListener('click', addMovie);
+  ['newTitle', 'newRuntime'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') addMovie(); }));
+
+  $('btnLookup').addEventListener('click', async () => {
+    const title = $('newTitle').value.trim(), msg = $('lookupMsg');
+    if (!title) return $('newTitle').focus();
+    if (!state.omdb) { msg.textContent = 'Set an OMDb API key below first, or type the runtime.'; return; }
+    msg.textContent = 'Looking up…';
+    try {
+      const r = await fetch(`https://www.omdbapi.com/?type=movie&t=${encodeURIComponent(title)}&apikey=${encodeURIComponent(state.omdb)}`);
+      const j = await r.json();
+      if (j.Response === 'False') { msg.textContent = 'OMDb: ' + j.Error; return; }
+      const rt = parseInt(j.Runtime, 10);
+      if (!rt) { msg.textContent = `Found "${j.Title}" (${j.Year}) but no runtime. Enter manually.`; return; }
+      $('newTitle').value = j.Title; $('newRuntime').value = rt;
+      msg.textContent = `Found "${j.Title}" (${j.Year}), ${rt} min. Press Add.`;
+    } catch (err) { msg.textContent = 'Lookup failed: ' + err.message; }
+  });
+
+  for (let i = 1; i <= SCREENS; i++) $('dScreen').add(new Option('Screen ' + i, i));
+  const sel = () => state.shows.find(x => x.id === selected);
+  $('dScreen').addEventListener('change', e => { sel().screen = +e.target.value; commit(); });
+  $('dStart').addEventListener('change', e => { const t = parseTime(e.target.value); if (t !== null && t < SPAN) { sel().start = clampStart(snap(t)); } commit(); });
+  $('dLang').addEventListener('change', e => { sel().lang = e.target.value; commit(); });
+  $('dDel').addEventListener('click', delSel);
+  $('dDup').addEventListener('click', () => {
+    const s = sel(); const n = { ...s, id: uid(), start: clampStart(snap(blockEnd(s))) };
+    state.shows.push(n); selected = n.id; commit();
+  });
+  function delSel() { state.shows = state.shows.filter(x => x.id !== selected); selected = null; commit(); }
+  document.addEventListener('keydown', e => {
+    if (!selected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    const s = sel(); if (!s) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSel(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); s.start = clampStart(s.start - SNAP); commit(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); s.start = clampStart(s.start + SNAP); commit(); }
+    else if (e.key === 'ArrowUp' && s.screen > 1) { e.preventDefault(); s.screen--; commit(); }
+    else if (e.key === 'ArrowDown' && s.screen < SCREENS) { e.preventDefault(); s.screen++; commit(); }
+    else if (e.key === 'Escape') { selected = null; commit(); }
+  });
+
+  $('btnClearShows').addEventListener('click', () => { if (confirm('Remove all screenings from the grid? (Movies stay.)')) { state.shows = []; selected = null; commit(); } });
+  $('btnExport').addEventListener('click', () => {
+    const { omdb, ...data } = state;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.download = 'xinedome-' + (state.plan || 'plan').replace(/[^\w.-]+/g, '_') + '.json';
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  $('btnImport').addEventListener('click', () => $('fileImport').click());
+  $('fileImport').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!Array.isArray(d.movies) || !Array.isArray(d.shows)) throw new Error('not a plan file');
+      state = { ...state, ...d, omdb: state.omdb }; selected = null;
+      ['adsMin', 'cleanMin', 'pxMin'].forEach((id, i) => $(id).value = state[['ads', 'clean', 'px'][i]]);
+      $('planName').value = state.plan || '';
+      commit();
+    } catch (err) { alert('Import failed: ' + err.message); }
+    e.target.value = '';
+  });
+  // click empty grid area deselects
+  $('grid').addEventListener('pointerdown', e => { if (!e.target.closest('.show') && selected) { selected = null; commit(); } });
+
+  commit();
+})();
+</script>
+</body>
+</html>
