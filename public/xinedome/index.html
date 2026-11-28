@@ -55,6 +55,9 @@
   .show .lang { pointer-events: auto; border: 1px solid #222; background: #fff; padding: 0 3px; font-size: 11px; cursor: pointer; }
   .show .lang.OV { background: #ffe08a; }
   .show .lang.OmU { background: #b6e3ff; }
+  .show.compact { height: 31px; }
+  .show.compact .info .n { display: inline; margin-right: 6px; }
+  .show.compact .info .x { display: none; }
   .show .strip { position: absolute; left: 3px; bottom: 2px; display: flex; gap: 1px; pointer-events: auto; }
   .strip i { display: block; width: 17px; height: 12px; border: 1px solid #555; background: repeating-linear-gradient(45deg, #ccc 0 2px, #eee 2px 4px); cursor: pointer; font: 9px/12px sans-serif; text-align: center; font-style: normal; color: #333; }
   .strip i.DE { background: #fff; }
@@ -198,6 +201,7 @@
   const SPAN = 13 * 60;        // until 01:00 next day
   const SNAP = 5;
   const ROW_H = 70;            // height of one screening row inside a screen lane
+  const ROW_H_COMPACT = 35;    // row height when a screen needs several rows
   const KEY = 'xinedome-scheduler-v1';
   const COLORS = ['#ffd6d6','#d6ffd9','#d6e4ff','#fff3c4','#f0d6ff','#d6fff8','#ffe2c4','#e6e6e6','#e8ffc4','#ffd6f0','#c4f0ff','#f5e0d0'];
 
@@ -307,13 +311,19 @@
         l.style.left = m * px + 'px'; tr.appendChild(l);
       }
       // screenings that share a time slot (on different days, or clashing) go into stacked sub-rows
-      const rowEnds = [];
+      // (compact, half-height rows when a screen needs more than one)
+      const rowEnds = [], placed = [];
       state.shows.filter(s => s.screen === sc && visible(s) && movieOf(s)).sort((a, b) => a.start - b.start).forEach(s => {
         let r = rowEnds.findIndex(e => e <= s.start); if (r < 0) r = rowEnds.length;
-        rowEnds[r] = blockEnd(s);
-        const el = showEl(s, clashes.has(s.id)); el.style.top = 4 + r * ROW_H + 'px'; tr.appendChild(el);
+        rowEnds[r] = blockEnd(s); placed.push([s, r]);
       });
-      tr.style.height = Math.max(1, rowEnds.length) * ROW_H + 4 + 'px';
+      const compact = rowEnds.length > 1, rowH = compact ? ROW_H_COMPACT : ROW_H;
+      placed.forEach(([s, r]) => {
+        const el = showEl(s, clashes.has(s.id)); el.style.top = 4 + r * rowH + 'px';
+        if (compact) el.classList.add('compact');
+        tr.appendChild(el);
+      });
+      tr.style.height = Math.max(1, rowEnds.length) * rowH + 4 + 'px';
       lane.appendChild(tr); g.appendChild(lane);
     }
     renderTabs(); renderSummary();
@@ -347,7 +357,7 @@
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
       `<div class="clean" style="width:${state.clean * px}px"></div>` +
-      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s)}">${langLabel(s)}</span><br><span class="muted">${mv.runtime}′ · free ${fmt(blockEnd(s))}</span></div>` +
+      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s)}">${langLabel(s)}</span><span class="x"><br><span class="muted">${mv.runtime}′ · free ${fmt(blockEnd(s))}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n[0]}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = mv.title;
     el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + state.clean) * px - 6) + 'px';
