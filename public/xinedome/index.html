@@ -58,6 +58,18 @@
   .ghost { position: fixed; pointer-events: none; z-index: 100; border: 1px dashed #000; background: rgba(255,255,255,.85); padding: 2px 6px; font-size: 12px; }
   #summary { margin: 10px 10px 0 80px; border-collapse: collapse; }
   #summary td, #summary th { border: 1px solid #bbb; padding: 2px 6px; text-align: left; vertical-align: top; }
+  .sugwrap { position: relative; flex: 1; min-width: 0; display: flex; }
+  .sugwrap input { flex: 1; min-width: 0; }
+  #sugg { position: absolute; top: 100%; left: 0; width: 380px; max-height: 320px; overflow-y: auto; background: #fff; border: 1px solid #333; z-index: 50; }
+  #sugg[hidden] { display: none; }
+  .sg { padding: 2px 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg.act, .sg:hover { background: #dde8ff; }
+  .sg small, .rel small { color: #666; }
+  #relList { max-height: 300px; overflow-y: auto; border: 1px solid #ccc; margin-top: 3px; }
+  .rel { padding: 1px 4px; cursor: pointer; display: flex; gap: 4px; }
+  .rel:hover { background: #dde8ff; }
+  .rel span:first-child { flex: 1; }
+  .rel.have { color: #888; text-decoration: line-through; }
   @media print { aside, header button, header label, header input { display: none; } main { overflow: visible; } }
 </style>
 </head>
@@ -80,13 +92,21 @@
     <div class="row"><label for="pxMin">Zoom (px/min)</label><input type="number" id="pxMin" min="0.5" max="6" step="0.5"></div>
 
     <h3>Add movie</h3>
-    <div class="row"><input id="newTitle" placeholder="Title"><input type="number" id="newRuntime" placeholder="min" min="1"></div>
+    <div class="row"><div class="sugwrap"><input id="newTitle" placeholder="Title (type for suggestions)" autocomplete="off"><div id="sugg" hidden></div></div><input type="number" id="newRuntime" placeholder="min" min="1"></div>
     <div class="row"><button id="btnAdd">Add</button><button id="btnLookup" title="Fetch runtime from OMDb (IMDb data)">Lookup runtime</button></div>
     <div class="row muted" id="lookupMsg"></div>
     <details>
       <summary class="muted">OMDb API key (optional, for lookup)</summary>
       <div class="row"><input id="omdbKey" placeholder="key" style="flex:1"></div>
       <div class="muted">Free key at omdbapi.com/apikey.aspx. Stored only in this browser.</div>
+    </details>
+
+    <details id="relBox">
+      <summary>Releases by start date</summary>
+      <div class="row"><select id="relDate" style="flex:1"></select></div>
+      <div class="row"><select id="relCat" style="flex:1"><option value="">all categories</option><option>Mainstream</option><option>Family</option><option>Arthouse</option><option>Indies</option><option>Fremdsprache</option><option>Doku</option><option>Event</option></select></div>
+      <div id="relList"></div>
+      <div class="muted" id="relSrc"></div>
     </details>
 
     <h3>Movies</h3>
@@ -259,7 +279,7 @@
   }
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  function commit() { save(); renderMovies(); renderGrid(); renderDetail(); }
+  function commit() { save(); renderMovies(); renderGrid(); renderDetail(); if ($('relBox').open) renderRelList(); }
 
   // ---------- drag & drop (pointer events: mouse + touch) ----------
   let drag = null;
@@ -399,6 +419,78 @@
   });
   // click empty grid area deselects
   $('grid').addEventListener('pointerdown', e => { if (!e.target.closest('.show') && selected) { selected = null; commit(); } });
+
+  // ---------- release suggestions (insidekino.de, scraped daily in CI) ----------
+  let releases = [];
+  const today = new Date().toISOString().slice(0, 10);
+  const dmy = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + (d.slice(0, 4) === today.slice(0, 4) ? '' : d.slice(2, 4));
+  const relLabel = f => `${dmy(f.date)} · ${f.dist}${f.country ? ' · ' + f.country : ''} · ${f.cat}${f.note ? ' · ' + f.note : ''}`;
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const have = t => state.movies.some(m => norm(m.title) === norm(t));
+
+  function pickRelease(f) {
+    $('newTitle').value = f.title; $('sugg').hidden = true;
+    $('lookupMsg').textContent = `Starts ${dmy(f.date)} (${f.dist}). Enter runtime` + (state.omdb ? ' or press Lookup.' : '.');
+    $('newRuntime').focus();
+  }
+
+  let sugIdx = -1, sugItems = [];
+  function renderSugg() {
+    const q = norm($('newTitle').value.trim()), box = $('sugg');
+    if (q.length < 2 || !releases.length) { box.hidden = true; return; }
+    const words = q.split(/\s+/);
+    sugItems = releases.filter(f => { const t = norm(f.title); return words.every(w => t.includes(w)); })
+      .sort((a, b) => (norm(b.title).startsWith(q) - norm(a.title).startsWith(q)) || a.date.localeCompare(b.date))
+      .slice(0, 15);
+    sugIdx = -1;
+    box.innerHTML = '';
+    sugItems.forEach((f, i) => {
+      const d = document.createElement('div'); d.className = 'sg';
+      d.innerHTML = '<span></span> <small></small>';
+      d.firstChild.textContent = f.title; d.lastChild.textContent = relLabel(f);
+      d.addEventListener('mousedown', e => { e.preventDefault(); pickRelease(f); });
+      box.appendChild(d);
+    });
+    box.hidden = !sugItems.length;
+  }
+  $('newTitle').addEventListener('input', renderSugg);
+  $('newTitle').addEventListener('blur', () => setTimeout(() => $('sugg').hidden = true, 100));
+  $('newTitle').addEventListener('keydown', e => {
+    if ($('sugg').hidden) return;
+    const els = $('sugg').children;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sugIdx = Math.max(0, Math.min(sugItems.length - 1, sugIdx + (e.key === 'ArrowDown' ? 1 : -1)));
+      [...els].forEach((el, i) => el.classList.toggle('act', i === sugIdx));
+      els[sugIdx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && sugIdx >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pickRelease(sugItems[sugIdx]); }
+    else if (e.key === 'Escape') $('sugg').hidden = true;
+  }, true);
+
+  function renderRelList() {
+    const d = $('relDate').value, cat = $('relCat').value, box = $('relList');
+    box.innerHTML = '';
+    releases.filter(f => f.date === d && (!cat || f.cat === cat)).forEach(f => {
+      const r = document.createElement('div'); r.className = 'rel' + (have(f.title) ? ' have' : '');
+      r.innerHTML = '<span></span><small></small>';
+      r.firstChild.textContent = f.title; r.lastChild.textContent = f.dist;
+      r.title = relLabel(f) + '\nClick to put into the Add movie form';
+      r.addEventListener('click', () => pickRelease(f));
+      box.appendChild(r);
+    });
+  }
+  $('relDate').addEventListener('change', renderRelList);
+  $('relCat').addEventListener('change', renderRelList);
+  $('relBox').addEventListener('toggle', renderRelList);
+
+  fetch('releases.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
+    const from = new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10);
+    releases = (j.films || []).filter(f => f.date >= from);
+    const dates = [...new Set(releases.map(f => f.date))];
+    dates.forEach(d => $('relDate').add(new Option(`${d < today ? 'running · ' : ''}Do ${dmy(d)} (${releases.filter(f => f.date === d).length})`, d)));
+    $('relDate').value = dates.find(d => d >= today) || dates[0] || '';
+    $('relSrc').textContent = `Source: insidekino.de, updated ${(j.fetched || '').slice(0, 10)}`;
+  }).catch(() => { $('relSrc').textContent = 'Release list unavailable.'; });
 
   commit();
 })();
