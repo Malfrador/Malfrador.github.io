@@ -83,6 +83,8 @@
   .presets button { font-size: 11px; padding: 0 4px; }
   #summary th.cur { background: #222; color: #fff; }
   #summary td div { margin: 1px 0; }
+  .show .ads.usher, .show .clean.usher { background: #ffec99; box-shadow: inset 0 -3px 0 #e6b400; cursor: help; }
+  #usherNote { background: #fff3b0; border: 1px solid #e0a800; padding: 0 6px; cursor: help; }
   .ghost { position: fixed; pointer-events: none; z-index: 100; border: 1px dashed #000; background: rgba(255,255,255,.85); padding: 2px 6px; font-size: 12px; }
   #summary { margin: 14px 10px 0; width: calc(100% - 20px); border-collapse: collapse; position: sticky; left: 10px; table-layout: fixed; }
   #summary td, #summary th { border: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top; }
@@ -149,7 +151,7 @@
     .show .info { font-size: 10.5px; line-height: 1.3; top: 1px; }
     .show .info .n { font-size: 11.5px; }
     .show { overflow: visible; }
-    .show .ads { background: none; }
+    .show .ads, .show .ads.usher { background: none; box-shadow: none; }
     .show .info { z-index: 1; }
     .show .info .n { padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .show:not(.compact) .info .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
@@ -250,6 +252,7 @@
   const PRINT_COMPACT_H = 37;  // print: one stacked row = info line + day strip
   const DAYS_LONG = ['Donnerstag', 'Freitag', 'Samstag', 'Sonntag', 'Montag', 'Dienstag', 'Mittwoch'];
   let printing = false;
+  let usher = new Map();       // usher shift conflicts, recomputed on every render
   const KEY = 'xinedome-scheduler-v1';
   const COLORS = ['#ffd6d6','#d6ffd9','#d6e4ff','#fff3c4','#f0d6ff','#d6fff8','#ffe2c4','#e6e6e6','#e8ffc4','#ffd6f0','#c4f0ff','#f5e0d0'];
 
@@ -260,6 +263,7 @@
   // Default is all seven days; odd days are exceptions (other version, or a separate day-only screening).
   const DAYS = ['Do', 'Fr', 'Sa', 'So', 'Mo', 'Di', 'Mi'];
   const LANGS = ['DE', 'OV', 'OmU'];
+  const USHER_GROUPS = [[1, 2], [3, 4, 5], [6, 7, 8]];   // one usher shift per group of screens
   const PRESETS = { all: [0, 1, 2, 3, 4, 5, 6], weekend: [2, 3], weekdays: [0, 1, 4, 5, 6] };
   function migrate(st) {
     (st.shows || []).forEach(sh => { if (!Array.isArray(sh.days)) { sh.days = Array(7).fill(sh.lang || 'DE'); delete sh.lang; } });
@@ -354,6 +358,7 @@
     axis.appendChild(at); g.appendChild(axis);
 
     const clashes = findClashes();
+    usher = printing ? new Map() : findUsherConflicts();
     // screenings that share a time slot (on different days, or clashing) go into stacked sub-rows
     const layout = [];
     for (let sc = 1; sc <= SCREENS; sc++) {
@@ -376,6 +381,13 @@
         printCompactH = printSingleH = (avail - 4 * SCREENS) / totalRows;
       }
     }
+    // screen (desktop): stretch rows to use the window height, up to about double size
+    let grow = 1;
+    if (!printing && !mq.matches) {
+      const natural = layout.reduce((a, l) => a + (l ? (l.rows > 1 ? l.rows * ROW_H_COMPACT : ROW_H) + 4 : 0), 0);
+      const avail = innerHeight - ($('grid').getBoundingClientRect().top + 24) - 44;   // minus time axis and the week-table line
+      grow = Math.max(1, Math.min(2.2, avail / natural));
+    }
     for (let sc = 1; sc <= SCREENS; sc++) {
       const lane = document.createElement('div'); lane.className = 'lane';
       lane.innerHTML = `<div class="lab">${sc}</div>`;
@@ -386,8 +398,8 @@
         l.style.left = m * px + 'px'; tr.appendChild(l);
       }
       const { placed, rows } = layout[sc];
-      const rowH = printing ? (rows > 1 ? printCompactH : printSingleH - 4) : rows > 1 ? ROW_H_COMPACT : ROW_H;
-      const compact = printing ? rows > 1 || rowH < 52 : rows > 1;
+      const rowH = printing ? (rows > 1 ? printCompactH : printSingleH - 4) : (rows > 1 ? ROW_H_COMPACT : ROW_H) * grow;
+      const compact = printing ? rows > 1 || rowH < 52 : rowH < 60;
       placed.forEach(([s, r], i) => {
         const el = showEl(s, clashes.has(s.id)); el.style.top = 4 + r * rowH + 'px';
         if (printing) {
@@ -398,7 +410,7 @@
           info.style.right = 'auto'; info.style.maxWidth = Math.max(40, room) + 'px';
           info.querySelector('.n').style.background = movieOf(s).color;
         }
-        if (printing) el.style.height = rowH - 4 + 'px';
+        if (printing || grow > 1) el.style.height = rowH - 4 + 'px';
         if (compact) el.classList.add('compact');
         tr.appendChild(el);
       });
@@ -432,6 +444,12 @@
     m.textContent = V() < 0 ? 'Whole week: strip under each screening = Do…Mi, click a cell to cycle off/DE/OV/OmU.'
                             : `Only ${DAYS[V()]}: moving, new screenings and deleting here affect ${DAYS[V()]} only.`;
     t.appendChild(m);
+    if (usher.pairs) {
+      const n = document.createElement('span'); n.id = 'usherNote';
+      n.textContent = `⚠ ${usher.pairs} usher overlap${usher.pairs > 1 ? 's' : ''}`;
+      n.title = 'Entrance (ad time) or cleaning overlaps with another screen of the same usher shift (1–2, 3–5, 6–8). Yellow segments on the bars; hover them for details.';
+      t.insertBefore(n, m);
+    }
   }
 
   function showEl(s, clash) {
@@ -450,6 +468,11 @@
       `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = shortTitle(mv.title);
+    const u = usher.get(s.id);
+    if (u) [['in', '.ads', 'Entrance (ads)'], ['out', '.clean', 'Cleaning']].forEach(([k, sel, label]) => {
+      const seg = el.querySelector(sel);
+      if (u[k].length && seg) { seg.classList.add('usher'); seg.title = `Usher shift: ${label} ${u[k].join('\n')}`; }
+    });
     el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
     el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
     el.querySelector('.lang').addEventListener('click', e => {
@@ -483,6 +506,34 @@
           for (let j = i + 1; j < list.length && list[j].start < blockEnd(list[i]); j++) { out.add(list[i].id); out.add(list[j].id); }
       }
     return out;
+  }
+
+  // Usher shifts: within a group, entrance (ad time) and cleaning of different screens shouldn't overlap.
+  // Returns Map show id -> { in: [messages], out: [messages] } for the days of the current tab.
+  function findUsherConflicts() {
+    const res = new Map(), days = V() < 0 ? [0, 1, 2, 3, 4, 5, 6] : [V()];
+    const get = id => res.get(id) || (res.set(id, { in: [], out: [] }), res.get(id));
+    let pairs = 0;
+    for (const group of USHER_GROUPS) {
+      const tasks = [];
+      state.shows.filter(s => group.includes(s.screen) && movieOf(s) && days.some(d => runsOn(s, d))).forEach(s => {
+        if (state.ads > 0) tasks.push({ s, kind: 'in', a: s.start, b: s.start + state.ads });
+        if (state.clean > 0) tasks.push({ s, kind: 'out', a: filmEnd(s), b: blockEnd(s) });
+      });
+      for (let i = 0; i < tasks.length; i++) for (let j = i + 1; j < tasks.length; j++) {
+        const x = tasks[i], y = tasks[j];
+        if (x.s.screen === y.s.screen || !(x.a < y.b && y.a < x.b)) continue;
+        const common = days.filter(d => runsOn(x.s, d) && runsOn(y.s, d));
+        if (!common.length) continue;
+        pairs++;
+        const what = t => (t.kind === 'in' ? 'entrance' : 'cleaning') + ` of Screen ${t.s.screen} "${shortTitle(movieOf(t.s).title)}" ${fmt(t.a)}–${fmt(t.b)}`;
+        const when = common.length === 7 ? 'daily' : common.map(d => DAYS[d]).join(' ');
+        get(x.s.id)[x.kind].push(`overlaps ${what(y)} (${when})`);
+        get(y.s.id)[y.kind].push(`overlaps ${what(x)} (${when})`);
+      }
+    }
+    res.pairs = pairs;
+    return res;
   }
 
   function renderMovies() {
@@ -624,6 +675,7 @@
   bindNum('adsMin', 'ads', 0); bindNum('cleanMin', 'clean', 0); $('zoom').value = state.zoom;
   $('zoom').addEventListener('change', e => { state.zoom = e.target.value; commit(); });
   let fitPending = 0;
+  addEventListener('resize', () => { cancelAnimationFrame(fitPending); fitPending = requestAnimationFrame(renderGrid); });
   new ResizeObserver(() => { if (state.zoom === 'fit') { cancelAnimationFrame(fitPending); fitPending = requestAnimationFrame(() => { if (Math.abs(computePx() - PX) > 0.001) renderGrid(); }); } }).observe(document.querySelector('main'));
   $('planName').value = state.plan || '';
   $('planName').addEventListener('input', e => { state.plan = e.target.value; save(); });
