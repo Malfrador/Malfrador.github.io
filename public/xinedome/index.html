@@ -56,10 +56,15 @@
   .show .lang.OV { background: #ffe08a; }
   .show .lang.OmU { background: #b6e3ff; }
   .show.compact { height: 31px; }
-  .show.compact .info .n { display: inline; margin-right: 6px; }
+  .show.compact .info { display: flex; gap: 6px; }   /* time first, title gets the "…" when space runs out */
+  .show.compact .info .tm { order: 1; flex: none; }
+  .show.compact .info .n { order: 2; flex: 1; min-width: 0; white-space: nowrap; }
+  .show.compact .info::after { order: 3; flex: none; }
+  .show.compact.clash .info::after { content: "⚠"; }
   .show.compact .info .x { display: none; }
-  .show .strip { position: absolute; left: 3px; bottom: 2px; display: flex; gap: 1px; pointer-events: auto; }
-  .strip i { display: block; width: 17px; height: 12px; border: 1px solid #555; background: repeating-linear-gradient(45deg, #ccc 0 2px, #eee 2px 4px); cursor: pointer; font: 9px/12px sans-serif; text-align: center; font-style: normal; color: #333; }
+  .show .strip { position: absolute; left: 3px; right: 3px; bottom: 2px; display: flex; gap: 1px; pointer-events: auto; }
+  .strip i { display: block; flex: 0 1 18px; min-width: 0; overflow: hidden; height: 12px; border: 1px solid #ccc; background: #e4e4e4; cursor: pointer; font: 9px/10px sans-serif; text-align: center; font-style: normal; color: #aaa; }
+  .strip i.DE, .strip i.OV, .strip i.OmU { border-color: #333; color: #000; font-weight: bold; }
   .strip i.DE { background: #fff; }
   .strip i.OV { background: #ffe08a; }
   .strip i.OmU { background: #b6e3ff; }
@@ -116,6 +121,7 @@
     body.panel aside { display: block; }
     body.panel #backdrop { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 55; }
     .movie { touch-action: pan-y; padding: 6px 4px; }
+    .show .strip { pointer-events: none; }   /* too easy to hit while dragging; days are edited in the bottom bar */
     .lab { width: 34px; padding: 0 3px; }
     main { padding-bottom: 220px; }
     #summary { margin-left: 4px; width: calc(100% - 8px); left: 4px; }
@@ -124,7 +130,29 @@
     #mobileBar #detail .row { margin: 0; }
     #mobileBar #detail .row:first-child { width: 100%; }
   }
-  @media print { aside, header button, header label, header input { display: none; } main { overflow: visible; } }
+  #printTitle, #printLegend { display: none; }
+  /* Print: one landscape A4 page with just the grid, in colour, German labels (layout sizes are set in JS) */
+  @page { size: A4 landscape; margin: 8mm; }
+  @media print {
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    header, aside, #tabs, #sumBox, #mobileBar, #backdrop, #armMsg, .ghost { display: none !important; }
+    body, .wrap, main { display: block; margin: 0; padding: 0; overflow: visible; min-height: 0; }
+    #printTitle { display: block; font-size: 14px; font-weight: bold; height: 24px; }
+    #printLegend { display: flex; gap: 18px; align-items: center; height: 22px; padding-top: 6px; font-size: 11px; }
+    #printLegend i { display: inline-block; width: 24px; height: 14px; border: 1px solid #333; vertical-align: -3px; margin-right: 5px; }
+    #printLegend i.off { background: #e4e4e4; border-color: #ccc; }
+    .lab { width: 50px; }
+    .lane .lab, .lane .track { min-height: 0; }
+    .show.sel { outline: none; }
+    .show.clash .info::after { content: " ⚠ Überschneidung"; }
+    .show.compact.clash .info::after { content: "⚠"; }
+    .show .info { font-size: 12px; line-height: 1.3; }
+    .show .info .n { font-size: 13px; }
+    .show .lang { font-size: 11px; }
+    .show .strip { gap: 2px; }
+    .strip i { flex-basis: 26px; height: 15px; font-size: 10px; line-height: 13px; }
+    .strip i.cur { border-width: 2px; }
+  }
 </style>
 </head>
 <body>
@@ -189,9 +217,16 @@
   </aside>
   <div id="mobileBar" hidden></div>
   <main>
+    <div id="printTitle"></div>
     <div id="tabs"></div>
     <div class="grid" id="grid"></div>
-    <table id="summary"></table>
+    <div id="printLegend">
+      <span><i style="background:#fff"></i>DE</span>
+      <span><i style="background:#ffe08a"></i>OV</span>
+      <span><i style="background:#b6e3ff"></i>OmU</span>
+      <span><i class="off"></i>spielt nicht</span>
+    </div>
+    <details id="sumBox"><summary class="muted" style="margin:10px">Week table (screens × days)</summary><table id="summary"></table></details>
   </main>
 </div>
 <script>
@@ -202,6 +237,10 @@
   const SNAP = 5;
   const ROW_H = 70;            // height of one screening row inside a screen lane
   const ROW_H_COMPACT = 35;    // row height when a screen needs several rows
+  // print: A4 landscape minus 8mm margins is about 1062 x 733 CSS px; leave a little slack
+  const PRINT_W = 1045, PRINT_H = 715, PRINT_LAB = 50;
+  const DAYS_LONG = ['Donnerstag', 'Freitag', 'Samstag', 'Sonntag', 'Montag', 'Dienstag', 'Mittwoch'];
+  let printing = false;
   const KEY = 'xinedome-scheduler-v1';
   const COLORS = ['#ffd6d6','#d6ffd9','#d6e4ff','#fff3c4','#f0d6ff','#d6fff8','#ffe2c4','#e6e6e6','#e8ffc4','#ffd6f0','#c4f0ff','#f5e0d0'];
 
@@ -222,6 +261,7 @@
   let state = migrate(load() || { plan: '', ads: 20, clean: 15, zoom: 'fit', omdb: '', movies: [], shows: [] });
   let PX = 2;   // current pixels per minute (from zoom setting, or fitted to the window)
   function computePx() {
+    if (printing) return (PRINT_W - PRINT_LAB - 2) / SPAN;
     if (state.zoom !== 'fit') return +state.zoom;
     const avail = document.querySelector('main').clientWidth - (mq.matches ? 34 : 70) - 2;   // minus the screen-label column
     return Math.max(1, avail / SPAN);
@@ -255,7 +295,7 @@
   function langLabel(s) {
     if (V() >= 0) return s.days[V()];
     const set = new Set(activeDays(s).map(d => s.days[d]));
-    return set.size === 1 ? [...set][0] : 'mix';
+    return LANGS.filter(l => set.has(l)).join('/');   // e.g. "OV" or "DE/OV"
   }
   function daysText(s) {
     const a = activeDays(s);
@@ -289,7 +329,9 @@
     const px = PX, W = SPAN * px;
     const g = $('grid'); g.innerHTML = '';
     const axis = document.createElement('div'); axis.className = 'axis';
-    axis.innerHTML = '<div class="lab">Screen</div>';
+    axis.innerHTML = `<div class="lab">${printing ? 'Kino' : 'Screen'}</div>`;
+    $('printTitle').textContent = 'Spielplan' + (state.plan ? ' – ' + state.plan : '') + ' · ' + (V() < 0 ? 'Woche Do–Mi' : DAYS_LONG[V()]);
+    const laneH = Math.floor((PRINT_H - 24 - 23 - 22) / SCREENS);   // print: fill the page (minus title, axis, legend)
     const at = document.createElement('div'); at.className = 'track'; at.style.width = W + 'px';
     for (let m = 0; m <= SPAN; m += 30) {
       const t = document.createElement('div'); t.className = 'tick'; t.style.left = m * px + 'px';
@@ -317,13 +359,16 @@
         let r = rowEnds.findIndex(e => e <= s.start); if (r < 0) r = rowEnds.length;
         rowEnds[r] = blockEnd(s); placed.push([s, r]);
       });
-      const compact = rowEnds.length > 1, rowH = compact ? ROW_H_COMPACT : ROW_H;
+      const rows = Math.max(1, rowEnds.length);
+      const rowH = printing ? (laneH - 4) / rows : rows > 1 ? ROW_H_COMPACT : ROW_H;
+      const compact = printing ? rowH < 60 : rows > 1;
       placed.forEach(([s, r]) => {
         const el = showEl(s, clashes.has(s.id)); el.style.top = 4 + r * rowH + 'px';
+        if (printing) el.style.height = rowH - 4 + 'px';
         if (compact) el.classList.add('compact');
         tr.appendChild(el);
       });
-      tr.style.height = Math.max(1, rowEnds.length) * rowH + 4 + 'px';
+      tr.style.height = printing ? laneH + 'px' : rows * rowH + 4 + 'px';
       lane.appendChild(tr); g.appendChild(lane);
     }
     renderTabs(); renderSummary();
@@ -356,17 +401,17 @@
     el.innerHTML =
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
-      `<div class="clean" style="width:${state.clean * px}px"></div>` +
-      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s)}">${langLabel(s)}</span><span class="x"><br><span class="muted">${mv.runtime}′ · free ${fmt(blockEnd(s))}</span></span></div>` +
-      `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n[0]}</i>`).join('')}</div>`;
+      (printing ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
+      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
+      `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = mv.title;
-    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + state.clean) * px - 6) + 'px';
+    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
     el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
     el.querySelector('.lang').addEventListener('click', e => {
       e.stopPropagation();
       const next = l => LANGS[(LANGS.indexOf(l) + 1) % 3];
       if (V() >= 0) s.days[V()] = next(s.days[V()]);
-      else { const l = next(langLabel(s) === 'mix' ? 'OmU' : langLabel(s)); activeDays(s).forEach(d => s.days[d] = l); }
+      else { const l = next(langLabel(s).includes('/') ? 'OmU' : langLabel(s)); activeDays(s).forEach(d => s.days[d] = l); }
       selected = s.id; commit();
     });
     const strip = el.querySelector('.strip');
@@ -753,6 +798,10 @@
     applyPastWeeks(); renderRelList();
     $('relSrc').textContent = `Source: insidekino.de + filmstarts.de, updated ${(j.fetched || '').slice(0, 10)}`;
   }).catch(() => { $('relSrc').textContent = 'Release list unavailable.'; });
+
+  // print: re-render the grid at page size (see PRINT_*), then back
+  addEventListener('beforeprint', () => { printing = true; renderGrid(); });
+  addEventListener('afterprint', () => { printing = false; renderGrid(); });
 
   placeDetail();
   commit();
