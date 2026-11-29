@@ -56,7 +56,11 @@
   .show .lang.OV { background: #ffe08a; }
   .show .lang.OmU { background: #b6e3ff; }
   .show.compact { height: 31px; }
-  .show.compact .info .n { display: inline; margin-right: 6px; }
+  .show.compact .info { display: flex; gap: 6px; }   /* time first, title gets the "…" when space runs out */
+  .show.compact .info .tm { order: 1; flex: none; }
+  .show.compact .info .n { order: 2; flex: 1; min-width: 0; white-space: nowrap; }
+  .show.compact .info::after { order: 3; flex: none; }
+  .show.compact.clash .info::after { content: "⚠"; }
   .show.compact .info .x { display: none; }
   .show .strip { position: absolute; left: 3px; right: 3px; bottom: 2px; display: flex; gap: 1px; pointer-events: auto; }
   .strip i { display: block; flex: 0 1 18px; min-width: 0; overflow: hidden; height: 12px; border: 1px solid #ccc; background: #e4e4e4; cursor: pointer; font: 9px/10px sans-serif; text-align: center; font-style: normal; color: #aaa; }
@@ -137,6 +141,8 @@
     .lab { width: 50px; }
     .lane .lab, .lane .track { min-height: 0; }
     .show.sel { outline: none; }
+    .show.clash .info::after { content: " ⚠ Überschneidung"; }
+    .show.compact.clash .info::after { content: "⚠"; }
     .show .info { font-size: 12px; line-height: 1.3; }
     .show .info .n { font-size: 13px; }
     .show .lang { font-size: 11px; }
@@ -280,7 +286,7 @@
   function langLabel(s) {
     if (V() >= 0) return s.days[V()];
     const set = new Set(activeDays(s).map(d => s.days[d]));
-    return set.size === 1 ? [...set][0] : 'mix';
+    return LANGS.filter(l => set.has(l)).join('/');   // e.g. "OV" or "DE/OV"
   }
   function daysText(s) {
     const a = activeDays(s);
@@ -387,7 +393,7 @@
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
       (printing ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
-      `<div class="info"><div class="n"></div>${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s)}">${langLabel(s)}</span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
+      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = mv.title;
     el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
@@ -396,7 +402,7 @@
       e.stopPropagation();
       const next = l => LANGS[(LANGS.indexOf(l) + 1) % 3];
       if (V() >= 0) s.days[V()] = next(s.days[V()]);
-      else { const l = next(langLabel(s) === 'mix' ? 'OmU' : langLabel(s)); activeDays(s).forEach(d => s.days[d] = l); }
+      else { const l = next(langLabel(s).includes('/') ? 'OmU' : langLabel(s)); activeDays(s).forEach(d => s.days[d] = l); }
       selected = s.id; commit();
     });
     const strip = el.querySelector('.strip');
