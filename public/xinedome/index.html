@@ -146,11 +146,19 @@
     .show.sel { outline: none; }
     .show.clash .info::after { content: " ⚠ Überschneidung"; }
     .show.compact.clash .info::after { content: "⚠"; }
-    .show .info { font-size: 12px; line-height: 1.3; }
-    .show .info .n { font-size: 13px; }
-    .show .lang { font-size: 11px; }
-    .show .strip { gap: 2px; }
-    .strip i { flex-basis: 26px; height: 15px; font-size: 10px; line-height: 13px; }
+    .show .info { font-size: 10.5px; line-height: 1.3; top: 1px; }
+    .show .info .n { font-size: 11.5px; }
+    .show { overflow: visible; }
+    .show .ads { background: none; }
+    .show .info { z-index: 1; }
+    .show .info .n { padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .show:not(.compact) .info .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
+    .show .info .lang { display: none; }   /* the day strip already shows each day's version */
+    .show .info .x { display: none; }   /* runtime line: the end time is enough on paper */
+    .show.compact .te { display: none; } /* single-line rows: start time only, leaves room for the title */
+    .show .lang { font-size: 9.5px; padding: 0 2px; }
+    .show .strip { gap: 1px; bottom: 2px; }
+    .strip i { flex-basis: 22px; height: 14px; font-size: 9px; line-height: 12px; }
     .strip i.cur { border-width: 2px; }
   }
 </style>
@@ -239,6 +247,7 @@
   const ROW_H_COMPACT = 35;    // row height when a screen needs several rows
   // print: A4 landscape minus 8mm margins is about 1062 x 733 CSS px; leave a little slack
   const PRINT_W = 1045, PRINT_H = 715, PRINT_LAB = 50;
+  const PRINT_COMPACT_H = 37;  // print: one stacked row = info line + day strip
   const DAYS_LONG = ['Donnerstag', 'Freitag', 'Samstag', 'Sonntag', 'Montag', 'Dienstag', 'Mittwoch'];
   let printing = false;
   const KEY = 'xinedome-scheduler-v1';
@@ -285,6 +294,9 @@
   const snap = v => Math.round(v / SNAP) * SNAP;
   const clampStart = v => Math.max(0, Math.min(SPAN - SNAP, v));
   const movieOf = s => state.movies.find(m => m.id === s.movie);
+  // display title: drop subtitles after " - " ("Die Tribute von Panem - Sunrise…" -> "Die Tribute von Panem");
+  // the full title stays in the movie list, the panel and tooltips
+  const shortTitle = t => t.replace(/\s+[-–]\s.*$/, '').trim() || t;
   const filmEnd = s => s.start + state.ads + (movieOf(s)?.runtime || 0);
   const blockEnd = s => filmEnd(s) + state.clean;
   const V = () => state.view;                                  // current tab
@@ -331,7 +343,6 @@
     const axis = document.createElement('div'); axis.className = 'axis';
     axis.innerHTML = `<div class="lab">${printing ? 'Kino' : 'Screen'}</div>`;
     $('printTitle').textContent = 'Spielplan' + (state.plan ? ' – ' + state.plan : '') + ' · ' + (V() < 0 ? 'Woche Do–Mi' : DAYS_LONG[V()]);
-    const laneH = Math.floor((PRINT_H - 24 - 23 - 22) / SCREENS);   // print: fill the page (minus title, axis, legend)
     const at = document.createElement('div'); at.className = 'track'; at.style.width = W + 'px';
     for (let m = 0; m <= SPAN; m += 30) {
       const t = document.createElement('div'); t.className = 'tick'; t.style.left = m * px + 'px';
@@ -343,6 +354,28 @@
     axis.appendChild(at); g.appendChild(axis);
 
     const clashes = findClashes();
+    // screenings that share a time slot (on different days, or clashing) go into stacked sub-rows
+    const layout = [];
+    for (let sc = 1; sc <= SCREENS; sc++) {
+      const rowEnds = [], placed = [];
+      state.shows.filter(s => s.screen === sc && visible(s) && movieOf(s)).sort((a, b) => a.start - b.start).forEach(s => {
+        let r = rowEnds.findIndex(e => e <= s.start); if (r < 0) r = rowEnds.length;
+        rowEnds[r] = blockEnd(s); placed.push([s, r]);
+      });
+      layout[sc] = { placed, rows: Math.max(1, rowEnds.length) };
+    }
+    // print: stacked (compact) rows get the height they need, single-row screens share the rest of the page
+    let printSingleH = 0, printCompactH = PRINT_COMPACT_H;
+    if (printing) {
+      const avail = PRINT_H - 24 - 23 - 22;   // minus title, time axis, legend
+      const multi = layout.filter(l => l && l.rows > 1), singles = SCREENS - multi.length;
+      const need = multi.reduce((a, l) => a + l.rows * PRINT_COMPACT_H + 4, 0);
+      printSingleH = singles ? (avail - need) / singles : 0;
+      if (singles && printSingleH < PRINT_COMPACT_H + 4) {   // very full page: share evenly per row instead
+        const totalRows = layout.reduce((a, l) => a + (l ? l.rows : 0), 0);
+        printCompactH = printSingleH = (avail - 4 * SCREENS) / totalRows;
+      }
+    }
     for (let sc = 1; sc <= SCREENS; sc++) {
       const lane = document.createElement('div'); lane.className = 'lane';
       lane.innerHTML = `<div class="lab">${sc}</div>`;
@@ -352,26 +385,38 @@
         l.className = 'gl' + (m % 60 === 0 ? ' h' : m % 30 === 0 ? ' half' : '');
         l.style.left = m * px + 'px'; tr.appendChild(l);
       }
-      // screenings that share a time slot (on different days, or clashing) go into stacked sub-rows
-      // (compact, half-height rows when a screen needs more than one)
-      const rowEnds = [], placed = [];
-      state.shows.filter(s => s.screen === sc && visible(s) && movieOf(s)).sort((a, b) => a.start - b.start).forEach(s => {
-        let r = rowEnds.findIndex(e => e <= s.start); if (r < 0) r = rowEnds.length;
-        rowEnds[r] = blockEnd(s); placed.push([s, r]);
-      });
-      const rows = Math.max(1, rowEnds.length);
-      const rowH = printing ? (laneH - 4) / rows : rows > 1 ? ROW_H_COMPACT : ROW_H;
-      const compact = printing ? rowH < 60 : rows > 1;
-      placed.forEach(([s, r]) => {
+      const { placed, rows } = layout[sc];
+      const rowH = printing ? (rows > 1 ? printCompactH : printSingleH - 4) : rows > 1 ? ROW_H_COMPACT : ROW_H;
+      const compact = printing ? rows > 1 || rowH < 52 : rows > 1;
+      placed.forEach(([s, r], i) => {
         const el = showEl(s, clashes.has(s.id)); el.style.top = 4 + r * rowH + 'px';
+        if (printing) {
+          // print: the title may run past the bar up to the next screening in the same row
+          const next = placed.slice(i + 1).find(([, r2]) => r2 === r);
+          const room = ((next ? next[0].start : SPAN) - s.start) * px - 8;
+          const info = el.querySelector('.info');
+          info.style.right = 'auto'; info.style.maxWidth = Math.max(40, room) + 'px';
+          info.querySelector('.n').style.background = movieOf(s).color;
+        }
         if (printing) el.style.height = rowH - 4 + 'px';
         if (compact) el.classList.add('compact');
         tr.appendChild(el);
       });
-      tr.style.height = printing ? laneH + 'px' : rows * rowH + 4 + 'px';
+      tr.style.height = rows * rowH + 4 + 'px';
       lane.appendChild(tr); g.appendChild(lane);
     }
+    if (printing) fitPrintTitles();
     renderTabs(); renderSummary();
+  }
+
+  // print: shrink a title's font step by step until it fits (min 9px, then "…"); titles matter most
+  function fitPrintTitles() {
+    document.querySelectorAll('#grid .show .n').forEach(n => {
+      let fs = parseFloat(getComputedStyle(n).fontSize);
+      while (fs > 9 && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1)) {
+        fs -= 0.5; n.style.fontSize = fs + 'px';
+      }
+    });
   }
 
   function renderTabs() {
@@ -402,9 +447,9 @@
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
       (printing ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
-      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
+      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
-    el.querySelector('.n').textContent = mv.title;
+    el.querySelector('.n').textContent = shortTitle(mv.title);
     el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
     el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
     el.querySelector('.lang').addEventListener('click', e => {
@@ -499,7 +544,7 @@
       h += `<tr><th>${sc}</th>`;
       DAYS.forEach((_, d) => {
         const list = state.shows.filter(s => s.screen === sc && runsOn(s, d) && movieOf(s)).sort((a, b) => a.start - b.start);
-        h += '<td>' + list.map(s => `<div><span class="sw" style="background:${movieOf(s).color}"></span><b>${fmt(s.start)}</b> ${esc(movieOf(s).title)} <span class="lang ${s.days[d]}">${s.days[d]}</span></div>`).join('') + '</td>';
+        h += '<td>' + list.map(s => `<div><span class="sw" style="background:${movieOf(s).color}"></span><b>${fmt(s.start)}</b> ${esc(shortTitle(movieOf(s).title))} <span class="lang ${s.days[d]}">${s.days[d]}</span></div>`).join('') + '</td>';
       });
       h += '</tr>';
     }
