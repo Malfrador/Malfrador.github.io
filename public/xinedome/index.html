@@ -306,6 +306,8 @@
   const filmEnd = s => s.start + state.ads + (movieOf(s)?.runtime || 0);
   const blockEnd = s => filmEnd(s) + state.clean;
   const V = () => state.view;                                  // current tab
+  // the last screening of the day on a screen needs no cleaning
+  const isLast = (s, d) => !state.shows.some(o => o !== s && o.screen === s.screen && o.days[d] && o.start > s.start);
   const runsOn = (s, d) => !!s.days[d];
   const activeDays = s => DAYS.map((_, d) => d).filter(d => s.days[d]);
   const visible = s => V() < 0 ? activeDays(s).length > 0 : runsOn(s, V());
@@ -460,6 +462,8 @@
   function showEl(s, clash) {
     const mv = movieOf(s); if (!mv) return document.createComment('');
     const px = PX;
+    const shownDays = (V() < 0 ? [0, 1, 2, 3, 4, 5, 6] : [V()]).filter(d => runsOn(s, d));
+    const noClean = printing || shownDays.every(d => isLast(s, d));   // last film of the day: no cleaning block
     const el = document.createElement('div');
     el.className = 'show' + (s.id === selected ? ' sel' : '') + (clash ? ' clash' : '') + (blockEnd(s) > SPAN ? ' late' : '');
     el.dataset.id = s.id;
@@ -469,8 +473,8 @@
     el.innerHTML =
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
-      (printing ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
-      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
+      (noClean ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
+      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : noClean ? `${mv.runtime}′ · last of the day` : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = shortTitle(mv.title);
     const u = usher.get(s.id);
@@ -486,7 +490,7 @@
         el.appendChild(m);
       }
     }
-    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
+    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (noClean ? 0 : state.clean)) * px - 6) + 'px';
     el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
     el.querySelector('.lang').addEventListener('click', e => {
       e.stopPropagation();
@@ -525,7 +529,7 @@
   // Rules (per day, per shift = group of screens):
   //  entrance: usher at the screen from 10 min before the ads until the ads end (fixed)
   //  cleaning: 15 min (setting) any time between film end and the next start on that screen
-  //            (after the last film of the day: any time before closing)
+  //            (the last film of the day on a screen needs no cleaning)
   //  doors:    ideally at the screen 10 min before the film ends to open the doors (soft hint only)
   //  screens 3+4 and 6+7 are next to each other and count as one place
   // Conflicts: entrance vs entrance at different places, or no free 15 min for a cleaning.
@@ -557,9 +561,9 @@
       // cleaning: earliest deadline first into 5-min slots that are free or used at the same place
       const SL = 5, slots = Array.from({ length: (16 * 60) / SL }, () => new Set());
       ent.forEach(e => { for (let x = Math.max(0, Math.floor(e.a / SL)); x < Math.ceil(e.b / SL) && x < slots.length; x++) slots[x].add(e.p); });
-      shows.map(s => {
+      shows.filter(s => !isLast(s, d)).map(s => {   // last film of the day: no cleaning
         const next = state.shows.filter(o => o.screen === s.screen && runsOn(o, d) && o.start > s.start).sort((a, b) => a.start - b.start)[0];
-        return { s, a: filmEnd(s), dl: next ? next.start : Math.max(SPAN + 60, filmEnd(s) + 60), p: USHER_PLACE[s.screen] };   // last film: any time before closing
+        return { s, a: filmEnd(s), dl: next.start, p: USHER_PLACE[s.screen] };
       }).sort((x, y) => x.dl - y.dl).forEach(c => {
         const need = Math.ceil(state.clean / SL);
         for (let x = Math.ceil(c.a / SL); x + need <= Math.floor(c.dl / SL) && x + need <= slots.length; x++) {
