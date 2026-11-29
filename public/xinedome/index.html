@@ -130,7 +130,7 @@
     #mobileBar #detail .row { margin: 0; }
     #mobileBar #detail .row:first-child { width: 100%; }
   }
-  #printTitle { display: none; }
+  #printTitle, #printLegend { display: none; }
   /* Print: one landscape A4 page with just the grid, in colour, German labels (layout sizes are set in JS) */
   @page { size: A4 landscape; margin: 8mm; }
   @media print {
@@ -138,6 +138,9 @@
     header, aside, #tabs, #sumBox, #mobileBar, #backdrop, #armMsg, .ghost { display: none !important; }
     body, .wrap, main { display: block; margin: 0; padding: 0; overflow: visible; min-height: 0; }
     #printTitle { display: block; font-size: 14px; font-weight: bold; height: 24px; }
+    #printLegend { display: flex; gap: 18px; align-items: center; height: 22px; padding-top: 6px; font-size: 11px; }
+    #printLegend i { display: inline-block; width: 24px; height: 14px; border: 1px solid #333; vertical-align: -3px; margin-right: 5px; }
+    #printLegend i.off { background: #e4e4e4; border-color: #ccc; }
     .lab { width: 50px; }
     .lane .lab, .lane .track { min-height: 0; }
     .show.sel { outline: none; }
@@ -217,6 +220,13 @@
     <div id="printTitle"></div>
     <div id="tabs"></div>
     <div class="grid" id="grid"></div>
+    <div id="printLegend">
+      <span><i style="background:#fff"></i>DE – deutsche Fassung</span>
+      <span><i style="background:#ffe08a"></i>OV – Originalversion</span>
+      <span><i style="background:#b6e3ff"></i>OmU – Original mit Untertiteln</span>
+      <span><i class="off"></i>spielt nicht</span>
+      <span>Kästchen Do–Mi = Spieltage der Kinowoche</span>
+    </div>
     <details id="sumBox"><summary class="muted" style="margin:10px">Week table (screens × days)</summary><table id="summary"></table></details>
   </main>
 </div>
@@ -322,7 +332,7 @@
     const axis = document.createElement('div'); axis.className = 'axis';
     axis.innerHTML = `<div class="lab">${printing ? 'Kino' : 'Screen'}</div>`;
     $('printTitle').textContent = 'Spielplan' + (state.plan ? ' – ' + state.plan : '') + ' · ' + (V() < 0 ? 'Woche Do–Mi' : DAYS_LONG[V()]);
-    const laneH = Math.floor((PRINT_H - 24 - 23) / SCREENS);   // print: fill the page height
+    const laneH = Math.floor((PRINT_H - 24 - 23 - 22) / SCREENS);   // print: fill the page (minus title, axis, legend)
     const at = document.createElement('div'); at.className = 'track'; at.style.width = W + 'px';
     for (let m = 0; m <= SPAN; m += 30) {
       const t = document.createElement('div'); t.className = 'tick'; t.style.left = m * px + 'px';
