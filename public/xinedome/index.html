@@ -149,6 +149,7 @@
     .show .info { font-size: 10.5px; line-height: 1.3; top: 1px; }
     .show .info .n { font-size: 11.5px; }
     .show .info .x { display: none; }   /* runtime line: the end time is enough on paper */
+    .show.compact .te { display: none; } /* single-line rows: start time only, leaves room for the title */
     .show .lang { font-size: 9.5px; padding: 0 2px; }
     .show .strip { gap: 1px; bottom: 2px; }
     .strip i { flex-basis: 22px; height: 14px; font-size: 9px; line-height: 12px; }
@@ -418,7 +419,7 @@
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
       (printing ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
-      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}–${fmt(filmEnd(s))} <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
+      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = mv.title;
     el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
