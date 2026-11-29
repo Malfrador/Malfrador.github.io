@@ -83,8 +83,9 @@
   .presets button { font-size: 11px; padding: 0 4px; }
   #summary th.cur { background: #222; color: #fff; }
   #summary td div { margin: 1px 0; }
-  .show .ads.usher, .show .clean.usher { background: #ffec99; box-shadow: inset 0 -3px 0 #e6b400; cursor: help; }
-  #usherNote { background: #fff3b0; border: 1px solid #e0a800; padding: 0 6px; cursor: help; }
+  .show .ads.usher, .show .clean.usher { box-shadow: inset 0 3px 0 #f0b400; cursor: help; }
+  .show .doorhint { position: absolute; top: 0; height: 3px; border-top: 2px dotted #e0a000; cursor: help; z-index: 1; }
+  #usherNote { background: #fff6cc; border: 1px solid #e6c34d; padding: 0 6px; cursor: help; font-size: 12px; }
   .ghost { position: fixed; pointer-events: none; z-index: 100; border: 1px dashed #000; background: rgba(255,255,255,.85); padding: 2px 6px; font-size: 12px; }
   #summary { margin: 14px 10px 0; width: calc(100% - 20px); border-collapse: collapse; position: sticky; left: 10px; table-layout: fixed; }
   #summary td, #summary th { border: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top; }
@@ -152,6 +153,7 @@
     .show .info .n { font-size: 11.5px; }
     .show { overflow: visible; }
     .show .ads, .show .ads.usher { background: none; box-shadow: none; }
+    .show .doorhint { display: none; }
     .show .info { z-index: 1; }
     .show .info .n { padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .show:not(.compact) .info .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
@@ -304,6 +306,8 @@
   const filmEnd = s => s.start + state.ads + (movieOf(s)?.runtime || 0);
   const blockEnd = s => filmEnd(s) + state.clean;
   const V = () => state.view;                                  // current tab
+  // the last screening of the day on a screen needs no cleaning
+  const isLast = (s, d) => !state.shows.some(o => o !== s && o.screen === s.screen && o.days[d] && o.start > s.start);
   const runsOn = (s, d) => !!s.days[d];
   const activeDays = s => DAYS.map((_, d) => d).filter(d => s.days[d]);
   const visible = s => V() < 0 ? activeDays(s).length > 0 : runsOn(s, V());
@@ -444,10 +448,13 @@
     m.textContent = V() < 0 ? 'Whole week: strip under each screening = Do…Mi, click a cell to cycle off/DE/OV/OmU.'
                             : `Only ${DAYS[V()]}: moving, new screenings and deleting here affect ${DAYS[V()]} only.`;
     t.appendChild(m);
-    if (usher.pairs) {
+    if (usher.pairs || usher.doors) {
       const n = document.createElement('span'); n.id = 'usherNote';
-      n.textContent = `⚠ ${usher.pairs} usher overlap${usher.pairs > 1 ? 's' : ''}`;
-      n.title = 'Entrance (ad time) or cleaning overlaps with another screen of the same usher shift (1–2, 3–5, 6–8). Yellow segments on the bars; hover them for details.';
+      n.textContent = `⚠ ${usher.pairs} usher conflict${usher.pairs === 1 ? '' : 's'}` + (usher.doors ? ` · ${usher.doors} door hint${usher.doors === 1 ? '' : 's'}` : '');
+      n.title = 'Usher shifts: screens 1–2, 3–5, 6–8 (3+4 and 6+7 count as one place).\n' +
+        'Conflict (yellow line): two entrances (10 min before the ads until the ads end) at different places overlap, or no free 15 min to clean before the next start on that screen.\n' +
+        'Door hint (dotted, nice to have): usher busy elsewhere in the 10 min before a film ends.\n' +
+        'Box office can help with 6/7 before 18:00; after 18:00 a fourth shift can jump in.\nHover the marks on the bars for details.';
       t.insertBefore(n, m);
     }
   }
@@ -455,6 +462,8 @@
   function showEl(s, clash) {
     const mv = movieOf(s); if (!mv) return document.createComment('');
     const px = PX;
+    const shownDays = (V() < 0 ? [0, 1, 2, 3, 4, 5, 6] : [V()]).filter(d => runsOn(s, d));
+    const noClean = printing || shownDays.every(d => isLast(s, d));   // last film of the day: no cleaning block
     const el = document.createElement('div');
     el.className = 'show' + (s.id === selected ? ' sel' : '') + (clash ? ' clash' : '') + (blockEnd(s) > SPAN ? ' late' : '');
     el.dataset.id = s.id;
@@ -464,16 +473,24 @@
     el.innerHTML =
       `<div class="ads" style="width:${state.ads * px}px"></div>` +
       `<div class="film" style="width:${mv.runtime * px}px"></div>` +
-      (printing ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
-      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
+      (noClean ? '' : `<div class="clean" style="width:${state.clean * px}px"></div>`) +
+      `<div class="info"><div class="n"></div><span class="tm">${fmt(s.start)}<span class="te">–${fmt(filmEnd(s))}</span> <span class="lang ${langLabel(s).includes('/') ? 'mixed' : langLabel(s)}">${langLabel(s)}</span></span><span class="x"><br><span class="muted">${printing ? mv.runtime + ' Min.' : noClean ? `${mv.runtime}′ · last of the day` : `${mv.runtime}′ · free ${fmt(blockEnd(s))}`}</span></span></div>` +
       `<div class="strip">${DAYS.map((n, d) => `<i class="${s.days[d] || ''}${d === V() ? ' cur' : ''}" data-d="${d}" title="${n}: ${s.days[d] || 'not playing'}">${n}</i>`).join('')}</div>`;
     el.querySelector('.n').textContent = shortTitle(mv.title);
     const u = usher.get(s.id);
-    if (u) [['in', '.ads', 'Entrance (ads)'], ['out', '.clean', 'Cleaning']].forEach(([k, sel, label]) => {
-      const seg = el.querySelector(sel);
-      if (u[k].length && seg) { seg.classList.add('usher'); seg.title = `Usher shift: ${label} ${u[k].join('\n')}`; }
-    });
-    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (printing ? 0 : state.clean)) * px - 6) + 'px';
+    if (u) {
+      [['in', '.ads', 'Entrance'], ['out', '.clean', 'Cleaning']].forEach(([k, sel, label]) => {
+        const seg = el.querySelector(sel);
+        if (u[k].length && seg) { seg.classList.add('usher'); seg.title = `Usher – ${label}:\n` + u[k].join('\n'); }
+      });
+      if (u.door.length) {   // soft hint: small dotted marker over the last 10 minutes of the film
+        const m = document.createElement('div'); m.className = 'doorhint';
+        m.style.left = (state.ads + mv.runtime - DOOR_PRE) * px + 'px'; m.style.width = DOOR_PRE * px + 'px';
+        m.title = 'Usher – doors (nice to have):\n' + u.door.join('\n');
+        el.appendChild(m);
+      }
+    }
+    el.querySelector('.info').style.maxWidth = Math.max(40, (state.ads + mv.runtime + (noClean ? 0 : state.clean)) * px - 6) + 'px';
     el.querySelector('.lang').addEventListener('pointerdown', e => e.stopPropagation());
     el.querySelector('.lang').addEventListener('click', e => {
       e.stopPropagation();
@@ -508,31 +525,71 @@
     return out;
   }
 
-  // Usher shifts: within a group, entrance (ad time) and cleaning of different screens shouldn't overlap.
-  // Returns Map show id -> { in: [messages], out: [messages] } for the days of the current tab.
+  // ---------- usher shifts ----------
+  // Rules (per day, per shift = group of screens):
+  //  entrance: usher at the screen from 10 min before the ads until the ads end (fixed)
+  //  cleaning: 15 min (setting) any time between film end and the next start on that screen
+  //            (the last film of the day on a screen needs no cleaning)
+  //  doors:    ideally at the screen 10 min before the film ends to open the doors (soft hint only)
+  //  screens 3+4 and 6+7 are next to each other and count as one place
+  // Conflicts: entrance vs entrance at different places, or no free 15 min for a cleaning.
+  // Help (only mentioned, not hidden): box office for 6/7 before 18:00, a fourth shift after 18:00.
+  const USHER_PLACE = { 1: '1', 2: '2', 3: '3+4', 4: '3+4', 5: '5', 6: '6+7', 7: '6+7', 8: '8' };
+  const USHER_PRE = 10, DOOR_PRE = 10, EVENING = 6 * 60;
   function findUsherConflicts() {
-    const res = new Map(), days = V() < 0 ? [0, 1, 2, 3, 4, 5, 6] : [V()];
-    const get = id => res.get(id) || (res.set(id, { in: [], out: [] }), res.get(id));
-    let pairs = 0;
-    for (const group of USHER_GROUPS) {
-      const tasks = [];
-      state.shows.filter(s => group.includes(s.screen) && movieOf(s) && days.some(d => runsOn(s, d))).forEach(s => {
-        if (state.ads > 0) tasks.push({ s, kind: 'in', a: s.start, b: s.start + state.ads });
-        if (state.clean > 0) tasks.push({ s, kind: 'out', a: filmEnd(s), b: blockEnd(s) });
-      });
-      for (let i = 0; i < tasks.length; i++) for (let j = i + 1; j < tasks.length; j++) {
-        const x = tasks[i], y = tasks[j];
-        if (x.s.screen === y.s.screen || !(x.a < y.b && y.a < x.b)) continue;
-        const common = days.filter(d => runsOn(x.s, d) && runsOn(y.s, d));
-        if (!common.length) continue;
-        pairs++;
-        const what = t => (t.kind === 'in' ? 'entrance' : 'cleaning') + ` of Screen ${t.s.screen} "${shortTitle(movieOf(t.s).title)}" ${fmt(t.a)}–${fmt(t.b)}`;
-        const when = common.length === 7 ? 'daily' : common.map(d => DAYS[d]).join(' ');
-        get(x.s.id)[x.kind].push(`overlaps ${what(y)} (${when})`);
-        get(y.s.id)[y.kind].push(`overlaps ${what(x)} (${when})`);
+    const days = V() < 0 ? [0, 1, 2, 3, 4, 5, 6] : [V()];
+    const acc = new Map();                      // show id -> kind -> message -> Set(days)
+    const keys = { hard: new Map(), door: new Set() };
+    const add = (id, kind, msg, d) => {
+      const k = acc.get(id) || (acc.set(id, { in: new Map(), out: new Map(), door: new Map() }), acc.get(id));
+      (k[kind].get(msg) || (k[kind].set(msg, new Set()), k[kind].get(msg))).add(d);
+    };
+    const label = o => `Kino ${o.screen} "${shortTitle(movieOf(o).title)}" ${fmt(o.start)}`;
+    const help = (a, screens) => a >= EVENING ? ' (after 18:00: 4th shift can help)' : screens.every(x => x === 6 || x === 7) ? ' (box office can help)' : '';
+    for (const d of days) for (const group of USHER_GROUPS) {
+      const shows = state.shows.filter(s => group.includes(s.screen) && runsOn(s, d) && movieOf(s));
+      const ent = shows.map(s => ({ s, a: s.start - USHER_PRE, b: s.start + state.ads, p: USHER_PLACE[s.screen] }));
+      // entrance vs entrance
+      for (let i = 0; i < ent.length; i++) for (let j = i + 1; j < ent.length; j++) {
+        const x = ent[i], y = ent[j];
+        if (x.p === y.p || !(x.a < y.b && y.a < x.b)) continue;
+        const h = help(Math.max(x.a, y.a), [x.s.screen, y.s.screen]);
+        add(x.s.id, 'in', `entrance overlaps entrance of ${label(y.s)}${h}`, d);
+        add(y.s.id, 'in', `entrance overlaps entrance of ${label(x.s)}${h}`, d);
+        keys.hard.set([x.s.id, y.s.id].sort().join('|') + 'in', true);
       }
+      // cleaning: earliest deadline first into 5-min slots that are free or used at the same place
+      const SL = 5, slots = Array.from({ length: (16 * 60) / SL }, () => new Set());
+      ent.forEach(e => { for (let x = Math.max(0, Math.floor(e.a / SL)); x < Math.ceil(e.b / SL) && x < slots.length; x++) slots[x].add(e.p); });
+      shows.filter(s => !isLast(s, d)).map(s => {   // last film of the day: no cleaning
+        const next = state.shows.filter(o => o.screen === s.screen && runsOn(o, d) && o.start > s.start).sort((a, b) => a.start - b.start)[0];
+        return { s, a: filmEnd(s), dl: next.start, p: USHER_PLACE[s.screen] };
+      }).sort((x, y) => x.dl - y.dl).forEach(c => {
+        const need = Math.ceil(state.clean / SL);
+        for (let x = Math.ceil(c.a / SL); x + need <= Math.floor(c.dl / SL) && x + need <= slots.length; x++) {
+          let ok = true;
+          for (let k = 0; k < need; k++) { const st = slots[x + k]; if (st.size && !(st.size === 1 && st.has(c.p))) { ok = false; break; } }
+          if (ok) { for (let k = 0; k < need; k++) slots[x + k].add(c.p); return; }
+        }
+        if (state.clean > 0) {
+          add(c.s.id, 'out', `no free ${state.clean} min between ${fmt(c.a)} and ${fmt(c.dl)}${help(c.a, [c.s.screen])}`, d);
+          keys.hard.set(c.s.id + 'out', true);
+        }
+      });
+      // doors (soft): someone should be there 10 min before the end; busy with an entrance elsewhere?
+      shows.forEach(s => {
+        const a = filmEnd(s) - DOOR_PRE, b = filmEnd(s), p = USHER_PLACE[s.screen];
+        ent.filter(e => e.p !== p && e.a < b && a < e.b).forEach(e => {
+          add(s.id, 'door', `opening doors ${fmt(a)}–${fmt(b)}: usher busy with entrance of ${label(e.s)}`, d);
+          keys.door.add(s.id + '|' + e.s.id);
+        });
+      });
     }
-    res.pairs = pairs;
+    const fmtDays = set => set.size === 7 ? 'daily' : DAYS.filter((_, d) => set.has(d)).join(' ');
+    const res = new Map();
+    acc.forEach((k, id) => res.set(id, Object.fromEntries(['in', 'out', 'door'].map(kind =>
+      [kind, [...k[kind]].map(([msg, ds]) => `${msg} — ${fmtDays(ds)}`)]))));
+    res.pairs = keys.hard.size; res.doors = keys.door.size;
     return res;
   }
 
